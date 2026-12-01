@@ -1,0 +1,6 @@
+build-*/
+shaders/*.spv
+imgui.ini
+
+# IDE settings
+.qtcreator
