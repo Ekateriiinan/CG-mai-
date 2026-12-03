@@ -1,5 +1,4 @@
-#include "graphics_internal.hpp"
-#include "gfx/geometry.hpp"
+#include "source/graphics_internal.hpp"
 
 #include <iostream>
 #include <vector>
@@ -61,17 +60,7 @@ VkCommandPool vk_imgui_command_pool;
 VkCommandBuffer vk_imgui_command_buffer;
 
 
-/* Для сцены */
-VkRenderPass vk_scene_render_pass;
 std::vector<VkFramebuffer> vk_scene_framebuffers;
-VkCommandPool vk_scene_command_pool = VK_NULL_HANDLE;
-
-/* Для отрисовки */
-VkBuffer vertexBuffer;
-VkDeviceMemory vertexBufferMemory;
-
-VkBuffer indexBuffer;
-VkDeviceMemory indexBufferMemory;
 
 /*Для проекция*/
 std::vector<VkBuffer> uniform_buffers;
@@ -85,10 +74,14 @@ VkDescriptorPool vk_scene_descriptor_pool = VK_NULL_HANDLE;
 VkPipelineLayout vk_pipeline_layout = VK_NULL_HANDLE;
 VkPipeline vk_graphics_pipeline = VK_NULL_HANDLE;
 
-struct UniformBufferObject {
-    glm::mat4 model; // Матрица модели (вращение/перемещение пирамиды)
-    glm::mat4 view;  // Матрица вида (где стоит камера)
-    glm::mat4 proj;  // Матрица проекции (наша "линза")
+struct CameraUBO{
+	glm::mat4 view;  // Матрица вида (где стоит камера)
+	glm::mat4 proj;  // Матрица проекции (наша "линза")
+};
+
+struct ObjectPushConstants
+{
+	glm::mat4 model;
 };
 
 uint32_t findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties) {
@@ -133,7 +126,7 @@ void createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyF
 }
 
 void createUniformBuffers(){
-    VkDeviceSize bufferSize = sizeof(UniformBufferObject);
+	VkDeviceSize bufferSize = sizeof(CameraUBO);
 
     uniform_buffers.resize(vk_swapchain_images.size());
     uniform_buffers_memory.resize(vk_swapchain_images.size());
@@ -200,7 +193,7 @@ bool createDescriptorSets() {
         VkDescriptorBufferInfo bufferInfo{};
         bufferInfo.buffer = uniform_buffers[i];
         bufferInfo.offset = 0;
-        bufferInfo.range = sizeof(UniformBufferObject);
+		bufferInfo.range = sizeof(CameraUBO);
 
         VkWriteDescriptorSet descriptorWrite{};
         descriptorWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -392,7 +385,7 @@ std::vector<char> loadShader(const std::string& filename) {
 }
 
 // 2. Создание VkShaderModule из прочитанных байтов
-VkShaderModule createShaderModule(const std::vector<char>& code) {
+VkShaderModule create_shader_module(const std::vector<char>& code) {
     VkShaderModuleCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
     createInfo.codeSize = code.size();
@@ -405,12 +398,12 @@ VkShaderModule createShaderModule(const std::vector<char>& code) {
     return shaderModule;
 }
 
-bool createGraphicsPipeline() {
+bool create_graphics_pipeline() {
     auto vert_shader_code = loadShader("shaders/scene.vert.spv");
     auto frag_shader_code = loadShader("shaders/scene.frag.spv");
 
-    VkShaderModule vert_shader_module = createShaderModule(vert_shader_code);
-    VkShaderModule frag_shader_module = createShaderModule(frag_shader_code);
+	VkShaderModule vert_shader_module = create_shader_module(vert_shader_code);
+	VkShaderModule frag_shader_module = create_shader_module(frag_shader_code);
 
     VkPipelineShaderStageCreateInfo vert_stage = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -508,10 +501,17 @@ bool createGraphicsPipeline() {
         .pDynamicStates = dynamic_states.data(),
     };
 
+	VkPushConstantRange push_constant_range{};
+	push_constant_range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+	push_constant_range.offset = 0;
+	push_constant_range.size = sizeof(ObjectPushConstants);
+
     VkPipelineLayoutCreateInfo pipeline_layout_info = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .setLayoutCount = 1,
         .pSetLayouts = &vk_descriptor_set_layout,
+		.pushConstantRangeCount = 1,
+		.pPushConstantRanges = &push_constant_range
     };
 
     if (vkCreatePipelineLayout(context.device, &pipeline_layout_info, nullptr, &vk_pipeline_layout) != VK_SUCCESS) {
@@ -548,11 +548,12 @@ bool createGraphicsPipeline() {
 }
 
 bool initializeScene() {
-       if (!createGraphicsPipeline()) {
-        std::cerr << "Failed to create graphics pipeline\n";
-        return false;
-    }
-    return true;
+	if (! create_graphics_pipeline()) {
+		std::cerr << "Failed to create graphics pipeline\n";
+		return false;
+	}
+
+	return true;
 }
 
 void drawImGUI() {
@@ -581,7 +582,7 @@ void drawImGUI() {
 	vkEndCommandBuffer(vk_imgui_command_buffer);
 }
 
-void drawScene() {
+void drawScene(const scene::Scene& scene, scene::MeshRegistry& mesh_registry) {
     vkResetCommandBuffer(vk_command_buffer, 0);
 
     const VkCommandBufferBeginInfo command_buffer_begin = {
@@ -591,7 +592,7 @@ void drawScene() {
     vkBeginCommandBuffer(vk_command_buffer, &command_buffer_begin);
 
     VkClearValue clear_color = {{{0.1f, 0.1f, 0.2f, 1.0f}}};
-    VkClearValue clear_depth = {1.0f, 0};
+	VkClearValue clear_depth = {1.0f, 0};
     std::array<VkClearValue, 2> clear_values = {clear_color, clear_depth};
 
     const VkRenderPassBeginInfo render_pass_begin = {
@@ -627,16 +628,50 @@ void drawScene() {
     };
     vkCmdSetScissor(vk_command_buffer, 0, 1, &scissor);
 
-    VkDeviceSize offsets[] = {0};
-    vkCmdBindVertexBuffers(vk_command_buffer, 0, 1, &vertexBuffer, offsets);
-    vkCmdBindIndexBuffer(vk_command_buffer, indexBuffer, 0, VK_INDEX_TYPE_UINT16);
+	for(const auto &object : scene.objects())
+	{
+		if(! object.visible)
+		{
+			continue;
+		}
 
-    vkCmdDrawIndexed(vk_command_buffer, 
-                     static_cast<uint32_t>(geometry::indicesPyramid.size()), 
-                     1, 0, 0, 0);
+		GpuMesh &mesh = mesh_registry.get(context.allocator, object.mesh_type);
 
-    vkCmdEndRenderPass(vk_command_buffer);
-    vkEndCommandBuffer(vk_command_buffer);
+		ObjectPushConstants push_constants{
+			.model = object.getModelMatrix()
+		};
+
+		vkCmdPushConstants(vk_command_buffer, vk_pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push_constants), &push_constants);
+
+		const VkDeviceSize offsets[] = {0};
+
+		vkCmdBindVertexBuffers(
+			vk_command_buffer,
+			0,
+			1,
+			&mesh.vertex_buffer,
+			offsets
+		);
+
+		vkCmdBindIndexBuffer(
+			vk_command_buffer,
+			mesh.index_buffer,
+			0,
+			mesh.index_type
+		);
+
+		vkCmdDrawIndexed(
+			vk_command_buffer,
+			mesh.index_count,
+			1,
+			0,
+			0,
+			0
+		);
+	}
+
+	vkCmdEndRenderPass(vk_command_buffer);
+	vkEndCommandBuffer(vk_command_buffer);
 }
 
 bool rebuildSwapchain(uint32_t width, uint32_t height) {
@@ -780,17 +815,8 @@ bool rebuildSwapchain(uint32_t width, uint32_t height) {
 
 SceneSettings current_settings;
 
-void update_uniform_buffer(uint32_t currentImage) {
-    static auto startTime = std::chrono::high_resolution_clock::now();
-    auto currentTime = std::chrono::high_resolution_clock::now();
-    float time = std::chrono::duration<float, std::chrono::seconds::period>(currentTime - startTime).count();
-
-    UniformBufferObject ubo{};
-
-    ///< Матрица Модели
-    ubo.model = glm::rotate(glm::mat4(1.0f),
-                            0.0f,
-                            glm::vec3(0.0f, 0.0f, 1.0f));
+void update_uniform_buffer(uint32_t current_image) {
+	CameraUBO ubo{};
 
     ///< Матрица Вида
     ubo.view = glm::lookAt(current_settings.camera_pos,
@@ -813,14 +839,13 @@ void update_uniform_buffer(uint32_t currentImage) {
                               0.1f, 100.0f);
     }
 
-    // КРИТИЧНО для Vulkan: инвертируем ось Y, так как в Vulkan она направлена вниз
     ubo.proj[1][1] *= -1.0f;
 
     // Копирование в буфер (твой старый код)
     void* data;
-    vkMapMemory(context.device, uniform_buffers_memory[currentImage], 0, sizeof(ubo), 0, &data);
+	vkMapMemory(context.device, uniform_buffers_memory[current_image], 0, sizeof(ubo), 0, &data);
     memcpy(data, &ubo, sizeof(ubo));
-    vkUnmapMemory(context.device, uniform_buffers_memory[currentImage]);
+	vkUnmapMemory(context.device, uniform_buffers_memory[current_image]);
 }
 
 } // namespace
@@ -1117,66 +1142,6 @@ bool initialize(GLFWwindow* const window) {
 		return false;
 	}
 
-	VkBufferCreateInfo bufferInfo{};
-	bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-	bufferInfo.size = sizeof(common::Vertex) * geometry::verticesPyramid.size();
-	bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
-	bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-
-	if (vkCreateBuffer(context.device, &bufferInfo, nullptr, &vertexBuffer) != VK_SUCCESS) {
-        throw std::runtime_error("failed to create vertex buffer!");
-    }
-
-	/* Буффер вершин */
-	VkMemoryRequirements memRequirements;
-	vkGetBufferMemoryRequirements(context.device, vertexBuffer, &memRequirements);
-
-	VkMemoryAllocateInfo allocInfo{};
-	allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-	allocInfo.allocationSize = memRequirements.size;
-	allocInfo.memoryTypeIndex = findMemoryType(memRequirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-
-	if (vkAllocateMemory(context.device, &allocInfo, nullptr, &vertexBufferMemory) != VK_SUCCESS) {
-		throw std::runtime_error("failed to allocate vertex buffer memory!");
-	}
-
-	vkBindBufferMemory(context.device, vertexBuffer, vertexBufferMemory, 0);
-
-	void* data;
-	vkMapMemory(context.device, vertexBufferMemory, 0, bufferInfo.size, 0, &data);
-	memcpy(data, reinterpret_cast<void *>(geometry::verticesPyramid.data()), sizeof(common::Vertex) * geometry::verticesPyramid.size());
-	vkUnmapMemory(context.device, vertexBufferMemory);
-
-	/* Буффер индексов */
-	VkBufferCreateInfo bufferInfoIdxs{};
-	bufferInfoIdxs.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-	bufferInfoIdxs.size = sizeof(uint16_t) * geometry::indicesPyramid.size(); 
-	bufferInfoIdxs.usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
-	bufferInfoIdxs.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-
-	if (vkCreateBuffer(context.device, &bufferInfoIdxs, nullptr, &indexBuffer) != VK_SUCCESS) {
-		throw std::runtime_error("failed to create index buffer!");
-	}
-
-	VkMemoryRequirements memRequirementsIdsx;
-	vkGetBufferMemoryRequirements(context.device, indexBuffer, &memRequirementsIdsx);
-
-	VkMemoryAllocateInfo allocInfoIdxs{};
-	allocInfoIdxs.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-	allocInfoIdxs.allocationSize = memRequirementsIdsx.size;
-	allocInfoIdxs.memoryTypeIndex = findMemoryType(memRequirementsIdsx.memoryTypeBits, 
-		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-
-	if (vkAllocateMemory(context.device, &allocInfoIdxs, nullptr, &indexBufferMemory) != VK_SUCCESS) {
-		throw std::runtime_error("failed to allocate index buffer memory!");
-	}
-
-	vkBindBufferMemory(context.device, indexBuffer, indexBufferMemory, 0);
-
-	vkMapMemory(context.device, indexBufferMemory, 0, bufferInfoIdxs.size, 0, &data);
-	memcpy(data, geometry::indicesPyramid.data(), sizeof(uint16_t) * geometry::indicesPyramid.size());
-	vkUnmapMemory(context.device, indexBufferMemory);
-
 	return true;
 }
 
@@ -1213,18 +1178,13 @@ void shutdown() {
 	}
 	vkDestroySwapchainKHR(context.device, vk_swapchain, nullptr);
 
-    for (size_t i = 0; i < vk_swapchain_images.size(); i++) {
-        vkDestroyBuffer(context.device, uniform_buffers[i], nullptr);
-        vkFreeMemory(context.device, uniform_buffers_memory[i], nullptr);
-    }
+	for (size_t i = 0; i < vk_swapchain_images.size(); i++) {
+		vkDestroyBuffer(context.device, uniform_buffers[i], nullptr);
+		vkFreeMemory(context.device, uniform_buffers_memory[i], nullptr);
+	}
 
-	vkDestroyBuffer(context.device, vertexBuffer, nullptr);
-	vkFreeMemory(context.device, vertexBufferMemory, nullptr);
-	vkDestroyBuffer(context.device, indexBuffer, nullptr);
-	vkFreeMemory(context.device, indexBufferMemory, nullptr);
-
-    vkDestroyDescriptorPool(context.device, vk_scene_descriptor_pool, nullptr);
-    vkDestroyDescriptorSetLayout(context.device, vk_descriptor_set_layout, nullptr);
+	vkDestroyDescriptorPool(context.device, vk_scene_descriptor_pool, nullptr);
+	vkDestroyDescriptorSetLayout(context.device, vk_descriptor_set_layout, nullptr);
 
 	vmaDestroyAllocator(context.allocator);
 	vkDestroyDevice(context.device, nullptr);
@@ -1277,12 +1237,12 @@ retry_acquire:
 	};
 }
 
-void update_scene_settings(const SceneSettings& newSettings) {
-    current_settings = newSettings;
+void update_scene_settings(const SceneSettings& new_settings) {
+	current_settings = new_settings;
 }
 
-void submitAndPresent() {
-	drawScene();
+void submit_and_present(const scene::Scene& scene, scene::MeshRegistry& mesh_registry) {
+	drawScene(scene, mesh_registry);
 	drawImGUI();
 
 	const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;

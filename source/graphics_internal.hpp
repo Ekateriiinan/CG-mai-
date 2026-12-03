@@ -10,6 +10,9 @@
 #define GLM_FORCE_DEPTH_ZERO_TO_ONE
 #include <glm/glm.hpp>
 
+#include "source/scene/mesh_registry.hpp"
+#include "source/scene/scene.hpp"
+
 struct GLFWwindow;
 
 namespace graphics::internal {
@@ -50,9 +53,9 @@ void shutdown();
 
 void resize(uint32_t width, uint32_t height);
 
-void update_scene_settings(const SceneSettings& newSettings);
+void update_scene_settings(const SceneSettings& new_settings);
 
 FrameData prepare();
-void submitAndPresent();
+void submit_and_present(const scene::Scene& scene, scene::MeshRegistry& mesh_registry);
 
 } // namespace graphics::internal

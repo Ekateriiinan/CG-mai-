@@ -7,13 +7,25 @@ set(PROJECT_SRC
 	source/main.cpp
 	source/graphics_internal.cpp
 	source/application.cpp
+
+	source/scene/mesh.cpp
+	source/scene/scene.cpp
+	source/scene/mesh_registry.cpp
+
+	source/graphics/gpu_mesh.cpp
 )
 
 set(PROJECT_HEADER
 	source/graphics_internal.hpp
 	source/application.hpp
-	source/gfx/geometry.hpp
-	source/gfx/structure.hpp
+
+	source/common/vertex.hpp
+
+	source/scene/mesh.hpp
+	source/scene/scene.hpp
+	source/scene/mesh_registry.hpp
+
+	source/graphics/gpu_mesh.hpp
 )
 
 add_executable(${PROJECT_NAME} ${PROJECT_SRC} ${PROJECT_HEADER} shaders/scene.frag shaders/scene.vert)
@@ -37,11 +49,51 @@ endif()
 
 set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD_REQUIRED TRUE CXX_STANDARD 20)
 
-FetchContent_Declare(
-	glfw
-	GIT_REPOSITORY https://github.com/glfw/glfw.git
-	GIT_TAG 3.5.1
-)
+find_package(glfw3 3.5 QUIET)
+if(glfw3_FOUND)
+	message(STATUS "Используем системный GLFW версии ${glfw3_VERSION}")
+else()
+	message(STATUS "Системный GLFW не найден (или версия < 3.5), качаем из репозитория...")
+
+	FetchContent_Declare(
+		glfw
+		GIT_REPOSITORY https://github.com/glfw/glfw.git
+		GIT_TAG        3.5.1
+	)
+
+    FetchContent_MakeAvailable(glfw)
+endif()
+
+find_package(VulkanMemoryAllocator 3.4 QUIET)
+if(VulkanMemoryAllocator_FOUND)
+	message(STATUS "Используем системный vulkan-memory-allocator версии ${VulkanMemoryAllocator_VERSION}")
+else()
+	message(STATUS "Системный vulkan-memory-allocator не найден (или версия < 3.4), качаем из репозитория...")
+
+	FetchContent_Declare(
+		VulkanMemoryAllocator
+		GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
+		GIT_TAG v3.4.0
+	)
+
+    FetchContent_MakeAvailable(VulkanMemoryAllocator)
+endif()
+
+find_package(imgui 1.92 QUIET)
+
+if(imgui_FOUND)
+	message(STATUS "Используем системный ImGui версии ${imgui_VERSION}")
+else()
+	message(STATUS "Системный ImGui не найден, качаем из репозитория...")
+
+	FetchContent_Declare(
+		imgui
+		GIT_REPOSITORY https://github.com/ocornut/imgui.git
+		GIT_TAG        v1.92.9
+	)
+
+    FetchContent_MakeAvailable(imgui)
+endif()
 
 FetchContent_Declare(
 	vk-bootstrap
@@ -49,17 +101,7 @@ FetchContent_Declare(
 	GIT_TAG v1.4.321
 )
 
-FetchContent_Declare(
-	VulkanMemoryAllocator
-	GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
-	GIT_TAG v3.4.0
-)
-
-FetchContent_Declare(
-	imgui
-	GIT_REPOSITORY https://github.com/ocornut/imgui.git
-	GIT_TAG v1.92.9
-)
+FetchContent_MakeAvailable(vk-bootstrap)
 
 find_package(Vulkan REQUIRED)
 
@@ -67,13 +109,6 @@ set(GLFW_LIBRARY_TYPE STATIC)
 set(GLFW_BUILD_EXAMPLES OFF)
 set(GLFW_BUILD_TESTS OFF)
 set(GLFW_BUILD_DOCS OFF)
-
-FetchContent_MakeAvailable(
-	glfw
-	vk-bootstrap
-	VulkanMemoryAllocator
-	imgui
-)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
 	glfw
@@ -83,6 +118,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+target_include_directories(${PROJECT_NAME} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_sources(${PROJECT_NAME} PRIVATE
 	${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
 	${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp
@@ -113,18 +149,12 @@ if(GLSLC_FOUND)
 		list(APPEND _SHADER_BINARIES ${SHADER_BINARY_PATH})
 	endmacro()
 
-	# To compile shader file, use compile_shader function with a file name
-	# of a shader inside shaders directory. See example below:
-
-	# compile_shader(example.vert)
-	# compile_shader(example.frag)
+	compile_shader(scene.frag)
+	compile_shader(scene.vert)
 
 	add_custom_target(shaders DEPENDS ${_SHADER_BINARIES})
 	add_dependencies(${PROJECT_NAME} shaders)
 endif()
-
-compile_shader(scene.frag)
-compile_shader(scene.vert)
 
 add_custom_command(TARGET vulkan-starter-app POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory

@@ -1,5 +1,4 @@
 #include <cstdint>
-#include <climits>
 
 #include <iostream>
 
@@ -84,7 +83,7 @@ int main() {
 
 		graphics::internal::FrameData fd = graphics::internal::prepare();
 		application::render(fd);
-		graphics::internal::submitAndPresent();
+		graphics::internal::submit_and_present(application::get_scene(), application::get_mesh_registry());
 	}
 
 	application::shutdown();
@@ -99,5 +98,5 @@ err_imgui_init:
 err_null_window:
 	glfwTerminate();
 
-	return 0;
+	return status;
 }
