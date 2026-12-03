@@ -1,0 +1,1127 @@
+tasks:
+- message: Example task 1
+project_structure:
+- README.md
+- CMakePresets.json
+- CMakeLists.txt
+- LICENSE
+- source/application.cpp
+- source/main.cpp
+- source/graphics_internal.cpp
+- source/graphics_internal.hpp
+- source/application.hpp
+- source/graphics/gpu_mesh.hpp
+- source/graphics/gpu_mesh.cpp
+- source/scene/mesh.hpp
+- source/scene/mesh_registry.cpp
+- source/scene/scene.hpp
+- source/scene/scene.cpp
+- source/scene/mesh.cpp
+- source/scene/mesh_registry.hpp
+- source/common/vertex.hpp
+files:
+- name: README.md
+  content: |
+    # Vulkan CG Lab
+
+    ## Getting started
+
+    You need C++ compiler, Vulkan SDK and CMake installed before you can build this project.
+
+    This project uses C++20 standard and thus requires either of those compilers:
+    - GCC 10.X
+    - Clang 10
+    - Microsoft Visual Studio 2019
+
+    This is officially tested on *Windows* and *GNU/Linux platforms*, no *macOS* support yet.
+    If you have a working macOS solution of this code, consider submitting a PR so others
+    can build this example code without a hassle!
+
+    <ins>**1. Downloading the repository**</ins>
+
+    Start by cloning the repository with `git clone --depth 1 https://github.com/vladeemerr/vulkan-starter-app`
+
+    This repository does not contain any submodules, it utilizes CMake's `FetchContent` feature instead.
+
+    <ins>**2. Configuring the project**</ins>
+
+    Run either one of the CMake lines to download dependencies and configure the project:
+
+    ```bash
+    cmake --preset debug       # for GNU/Linux (GCC/Clang)
+    cmake --preset msvc-debug  # for Windows (Visual Studio 2019)
+    cmake --preset mingw-debug # for Windows (MinGW)
+    ```
+
+    If you wish to build in `release` mode, change `debug` to `release`.
+
+    If changes are made (added/removed files), or if you want to regenerate project files, rerun the command above.
+
+    <ins>**3. Building**</ins>
+
+    To build the project, use the line below. You are most likely using `debug` preset, so
+    the directory that will eventually contain your build files is named `build-debug`.
+
+    Likewise for `release` that directory will be named `build-release`
+
+    Run one those commands, depending on which preset you chose:
+
+    ```bash
+    cmake --build build-debug --parallel # for debug
+    cmake --build build-release --parallel # for release
+    ```
+
+    ### Running
+
+    `build-*` directory will contain the executable in one of the subdirectories after successful build.
+
+    For `msvc-{debug|release}` builds output subdirectory is set to `Debug` or `Release` respectively.
+    For other configurations output subdirectory is set to `vulkan-starter-app`.
+
+    **Make sure your working directory is set to the project root!**
+    Project root is where this README file resides. Otherwise, the
+    code responsible for loading shaders or other resources from files will fail,
+    because relative paths are used.
+
+    ### Compiling shaders
+
+    `CMakeLists.txt` has a build recipe for compiling shader files
+    along with an application. Look for a comment in this file to see
+    how to compile your shaders.
+- name: CMakePresets.json
+  content: "{\n\t\"version\": 2,\n\t\"configurePresets\": [\n\t\t{\n\t\t\t\"name\"\
+    : \"common\",\n\t\t\t\"hidden\": true,\n\t\t\t\"generator\": \"Ninja\",\n\t\t\t\
+    \"cacheVariables\": {}\n\t\t},\n\t\t{\n\t\t\t\"name\": \"debug\",\n\t\t\t\"inherits\"\
+    : \"common\",\n\t\t\t\"binaryDir\": \"build-debug\",\n\t\t\t\"cacheVariables\"\
+    : {\n\t\t\t\t\"CMAKE_BUILD_TYPE\": \"Debug\"\n\t\t\t}\n\t\t},\n\t\t{\n\t\t\t\"\
+    name\": \"release\",\n\t\t\t\"inherits\": \"common\",\n\t\t\t\"binaryDir\": \"\
+    build-release\",\n\t\t\t\"cacheVariables\": {\n\t\t\t\t\"CMAKE_BUILD_TYPE\": \"\
+    Release\"\n\t\t\t}\n\t\t},\n\t\t{\n\t\t\t\"name\": \"msvc-debug\",\n\t\t\t\"inherits\"\
+    : \"debug\",\n\t\t\t\"generator\": \"Visual Studio 17 2022\"\n\t\t},\n\t\t{\n\t\
+    \t\t\"name\": \"msvc-release\",\n\t\t\t\"inherits\": \"release\",\n\t\t\t\"generator\"\
+    : \"Visual Studio 17 2022\"\n\t\t},\n\t\t{\n\t\t\t\"name\": \"mingw-debug\",\n\
+    \t\t\t\"inherits\": \"debug\",\n\t\t\t\"generator\": \"MinGW Makefiles\"\n\t\t\
+    },\n\t\t{\n\t\t\t\"name\": \"mingw-release\",\n\t\t\t\"inherits\": \"release\"\
+    ,\n\t\t\t\"generator\": \"MinGW Makefiles\"\n\t\t}\n\t]\n}\n"
+- name: CMakeLists.txt
+  content: "cmake_minimum_required(VERSION 3.20)\ninclude(FetchContent)\n\nproject(vulkan-starter-app\
+    \ LANGUAGES C CXX)\n\nset(PROJECT_SRC\n\tsource/main.cpp\n\tsource/graphics_internal.cpp\n\
+    \tsource/application.cpp\n\n\tsource/scene/mesh.cpp\n\tsource/scene/scene.cpp\n\
+    \tsource/scene/mesh_registry.cpp\n\n\tsource/graphics/gpu_mesh.cpp\n)\n\nset(PROJECT_HEADER\n\
+    \tsource/graphics_internal.hpp\n\tsource/application.hpp\n\n\tsource/common/vertex.hpp\n\
+    \n\tsource/scene/mesh.hpp\n\tsource/scene/scene.hpp\n\tsource/scene/mesh_registry.hpp\n\
+    \n\tsource/graphics/gpu_mesh.hpp\n)\n\nadd_executable(${PROJECT_NAME} ${PROJECT_SRC}\
+    \ ${PROJECT_HEADER} shaders/scene.frag shaders/scene.vert)\n\nif(LINUX)\n\ttarget_compile_options(${PROJECT_NAME}\
+    \ PRIVATE -Wall -Wextra -Wno-missing-field-initializers)\nelseif(APPLE)\n\ttarget_compile_options(${PROJECT_NAME}\
+    \ PRIVATE -Wall -Wextra -Wno-missing-field-initializers)\nelseif(WIN32)\n\tif(MSVC)\n\
+    \t\ttarget_compile_options(${PROJECT_NAME} PRIVATE /W4 /wd4201)\n\t\ttarget_link_options(${PROJECT_NAME}\
+    \ PRIVATE /subsystem:windows /entry:mainCRTStartup)\n\telse()\n\t\ttarget_compile_options(${PROJECT_NAME}\
+    \ PRIVATE -Wall -Wextra -Wno-missing-field-initializers)\n\t\ttarget_link_options(${PROJECT_NAME}\
+    \ PRIVATE -mwindows)\n\tendif()\n\ttarget_compile_definitions(${PROJECT_NAME}\
+    \ PRIVATE -D_USE_MATH_DEFINES)\nelse()\n\tmessage(FATAL_ERROR \"${CMAKE_SYSTEM_NAME}\
+    \ is not supported\")\nendif()\n\nset_target_properties(${PROJECT_NAME} PROPERTIES\
+    \ CXX_STANDARD_REQUIRED TRUE CXX_STANDARD 20)\n\nfind_package(glfw3 3.5 QUIET)\n\
+    if(glfw3_FOUND)\n\tmessage(STATUS \"Используем системный GLFW версии ${glfw3_VERSION}\"\
+    )\nelse()\n\tmessage(STATUS \"Системный GLFW не найден (или версия < 3.5), качаем\
+    \ из репозитория...\")\n\n\tFetchContent_Declare(\n\t\tglfw\n\t\tGIT_REPOSITORY\
+    \ https://github.com/glfw/glfw.git\n\t\tGIT_TAG        3.5.1\n\t)\n\n    FetchContent_MakeAvailable(glfw)\n\
+    endif()\n\nfind_package(VulkanMemoryAllocator 3.4 QUIET)\nif(VulkanMemoryAllocator_FOUND)\n\
+    \tmessage(STATUS \"Используем системный vulkan-memory-allocator версии ${VulkanMemoryAllocator_VERSION}\"\
+    )\nelse()\n\tmessage(STATUS \"Системный vulkan-memory-allocator не найден (или\
+    \ версия < 3.4), качаем из репозитория...\")\n\n\tFetchContent_Declare(\n\t\t\
+    VulkanMemoryAllocator\n\t\tGIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git\n\
+    \t\tGIT_TAG v3.4.0\n\t)\n\n    FetchContent_MakeAvailable(VulkanMemoryAllocator)\n\
+    endif()\n\nfind_package(imgui 1.92 QUIET)\n\nif(imgui_FOUND)\n\tmessage(STATUS\
+    \ \"Используем системный ImGui версии ${imgui_VERSION}\")\nelse()\n\tmessage(STATUS\
+    \ \"Системный ImGui не найден, качаем из репозитория...\")\n\n\tFetchContent_Declare(\n\
+    \t\timgui\n\t\tGIT_REPOSITORY https://github.com/ocornut/imgui.git\n\t\tGIT_TAG\
+    \        v1.92.9\n\t)\n\n    FetchContent_MakeAvailable(imgui)\nendif()\n\nFetchContent_Declare(\n\
+    \tvk-bootstrap\n\tGIT_REPOSITORY https://github.com/charles-lunarg/vk-bootstrap.git\n\
+    \tGIT_TAG v1.4.321\n)\n\nFetchContent_MakeAvailable(vk-bootstrap)\n\nfind_package(Vulkan\
+    \ REQUIRED)\n\nset(GLFW_LIBRARY_TYPE STATIC)\nset(GLFW_BUILD_EXAMPLES OFF)\nset(GLFW_BUILD_TESTS\
+    \ OFF)\nset(GLFW_BUILD_DOCS OFF)\n\ntarget_link_libraries(${PROJECT_NAME} PRIVATE\n\
+    \tglfw\n\tVulkan::Vulkan\n\tvk-bootstrap::vk-bootstrap\n\tGPUOpen::VulkanMemoryAllocator\n\
+    )\n\ntarget_include_directories(${PROJECT_NAME} PRIVATE ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)\n\
+    target_include_directories(${PROJECT_NAME} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})\n\
+    target_sources(${PROJECT_NAME} PRIVATE\n\t${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp\n\
+    \t${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp\n\t${imgui_SOURCE_DIR}/imgui.cpp\n\
+    \t${imgui_SOURCE_DIR}/imgui_draw.cpp\n\t${imgui_SOURCE_DIR}/imgui_tables.cpp\n\
+    \t${imgui_SOURCE_DIR}/imgui_widgets.cpp\n\t${imgui_SOURCE_DIR}/imgui_demo.cpp\n\
+    )\n\n# Compile shaders\nfind_program(GLSLC_FOUND glslc)\nif(GLSLC_FOUND)\n\tset(_SHADER_BINARIES)\n\
+    \n\tmacro(compile_shader SHADER_FILE)\n\t\tset(SHADER_SOURCE ${CMAKE_SOURCE_DIR}/shaders/${SHADER_FILE})\n\
+    \t\tset(SHADER_BINARY ${SHADER_FILE}.spv)\n\t\tset(SHADER_BINARY_PATH ${CMAKE_SOURCE_DIR}/shaders/${SHADER_BINARY})\n\
+    \n\t\tadd_custom_command(\n\t\t\tOUTPUT ${SHADER_BINARY_PATH}\n\t\t\tCOMMAND glslc\
+    \ ${SHADER_SOURCE} -o ${SHADER_BINARY_PATH}\n\t\t\tDEPENDS ${SHADER_SOURCE}\n\t\
+    \t\tCOMMENT \"Compiling ${SHADER_FILE} shader\"\n\t\t)\n\n\t\tlist(APPEND _SHADER_BINARIES\
+    \ ${SHADER_BINARY_PATH})\n\tendmacro()\n\n\tcompile_shader(scene.frag)\n\tcompile_shader(scene.vert)\n\
+    \n\tadd_custom_target(shaders DEPENDS ${_SHADER_BINARIES})\n\tadd_dependencies(${PROJECT_NAME}\
+    \ shaders)\nendif()\n\nadd_custom_command(TARGET vulkan-starter-app POST_BUILD\n\
+    \    COMMAND ${CMAKE_COMMAND} -E copy_directory\n        ${CMAKE_CURRENT_SOURCE_DIR}/shaders\n\
+    \t${CMAKE_CURRENT_BINARY_DIR}/shaders\n    COMMENT \"Copying shaders directory\
+    \ to build folder\"\n)\n"
+- name: LICENSE
+  content: |2
+
+                                     Apache License
+                               Version 2.0, January 2004
+                            http://www.apache.org/licenses/
+
+       TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+       1. Definitions.
+
+          "License" shall mean the terms and conditions for use, reproduction,
+          and distribution as defined by Sections 1 through 9 of this document.
+
+          "Licensor" shall mean the copyright owner or entity authorized by
+          the copyright owner that is granting the License.
+
+          "Legal Entity" shall mean the union of the acting entity and all
+          other entities that control, are controlled by, or are under common
+          control with that entity. For the purposes of this definition,
+          "control" means (i) the power, direct or indirect, to cause the
+          direction or management of such entity, whether by contract or
+          otherwise, or (ii) ownership of fifty percent (50%) or more of the
+          outstanding shares, or (iii) beneficial ownership of such entity.
+
+          "You" (or "Your") shall mean an individual or Legal Entity
+          exercising permissions granted by this License.
+
+          "Source" form shall mean the preferred form for making modifications,
+          including but not limited to software source code, documentation
+          source, and configuration files.
+
+          "Object" form shall mean any form resulting from mechanical
+          transformation or translation of a Source form, including but
+          not limited to compiled object code, generated documentation,
+          and conversions to other media types.
+
+          "Work" shall mean the work of authorship, whether in Source or
+          Object form, made available under the License, as indicated by a
+          copyright notice that is included in or attached to the work
+          (an example is provided in the Appendix below).
+
+          "Derivative Works" shall mean any work, whether in Source or Object
+          form, that is based on (or derived from) the Work and for which the
+          editorial revisions, annotations, elaborations, or other modifications
+          represent, as a whole, an original work of authorship. For the purposes
+          of this License, Derivative Works shall not include works that remain
+          separable from, or merely link (or bind by name) to the interfaces of,
+          the Work and Derivative Works thereof.
+
+          "Contribution" shall mean any work of authorship, including
+          the original version of the Work and any modifications or additions
+          to that Work or Derivative Works thereof, that is intentionally
+          submitted to Licensor for inclusion in the Work by the copyright owner
+          or by an individual or Legal Entity authorized to submit on behalf of
+          the copyright owner. For the purposes of this definition, "submitted"
+          means any form of electronic, verbal, or written communication sent
+          to the Licensor or its representatives, including but not limited to
+          communication on electronic mailing lists, source code control systems,
+          and issue tracking systems that are managed by, or on behalf of, the
+          Licensor for the purpose of discussing and improving the Work, but
+          excluding communication that is conspicuously marked or otherwise
+          designated in writing by the copyright owner as "Not a Contribution."
+
+          "Contributor" shall mean Licensor and any individual or Legal Entity
+          on behalf of whom a Contribution has been received by Licensor and
+          subsequently incorporated within the Work.
+
+       2. Grant of Copyright License. Subject to the terms and conditions of
+          this License, each Contributor hereby grants to You a perpetual,
+          worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+          copyright license to reproduce, prepare Derivative Works of,
+          publicly display, publicly perform, sublicense, and distribute the
+          Work and such Derivative Works in Source or Object form.
+
+       3. Grant of Patent License. Subject to the terms and conditions of
+          this License, each Contributor hereby grants to You a perpetual,
+          worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+          (except as stated in this section) patent license to make, have made,
+          use, offer to sell, sell, import, and otherwise transfer the Work,
+          where such license applies only to those patent claims licensable
+          by such Contributor that are necessarily infringed by their
+          Contribution(s) alone or by combination of their Contribution(s)
+          with the Work to which such Contribution(s) was submitted. If You
+          institute patent litigation against any entity (including a
+          cross-claim or counterclaim in a lawsuit) alleging that the Work
+          or a Contribution incorporated within the Work constitutes direct
+          or contributory patent infringement, then any patent licenses
+          granted to You under this License for that Work shall terminate
+          as of the date such litigation is filed.
+
+       4. Redistribution. You may reproduce and distribute copies of the
+          Work or Derivative Works thereof in any medium, with or without
+          modifications, and in Source or Object form, provided that You
+          meet the following conditions:
+
+          (a) You must give any other recipients of the Work or
+              Derivative Works a copy of this License; and
+
+          (b) You must cause any modified files to carry prominent notices
+              stating that You changed the files; and
+
+          (c) You must retain, in the Source form of any Derivative Works
+              that You distribute, all copyright, patent, trademark, and
+              attribution notices from the Source form of the Work,
+              excluding those notices that do not pertain to any part of
+              the Derivative Works; and
+
+          (d) If the Work includes a "NOTICE" text file as part of its
+              distribution, then any Derivative Works that You distribute must
+              include a readable copy of the attribution notices contained
+              within such NOTICE file, excluding those notices that do not
+              pertain to any part of the Derivative Works, in at least one
+              of the following places: within a NOTICE text file distributed
+              as part of the Derivative Works; within the Source form or
+              documentation, if provided along with the Derivative Works; or,
+              within a display generated by the Derivative Works, if and
+              wherever such third-party notices normally appear. The contents
+              of the NOTICE file are for informational purposes only and
+              do not modify the License. You may add Your own attribution
+              notices within Derivative Works that You distribute, alongside
+              or as an addendum to the NOTICE text from the Work, provided
+              that such additional attribution notices cannot be construed
+              as modifying the License.
+
+          You may add Your own copyright statement to Your modifications and
+          may provide additional or different license terms and conditions
+          for use, reproduction, or distribution of Your modifications, or
+          for any such Derivative Works as a whole, provided Your use,
+          reproduction, and distribution of the Work otherwise complies with
+          the conditions stated in this License.
+
+       5. Submission of Contributions. Unless You explicitly state otherwise,
+          any Contribution intentionally submitted for inclusion in the Work
+          by You to the Licensor shall be under the terms and conditions of
+          this License, without any additional terms or conditions.
+          Notwithstanding the above, nothing herein shall supersede or modify
+          the terms of any separate license agreement you may have executed
+          with Licensor regarding such Contributions.
+
+       6. Trademarks. This License does not grant permission to use the trade
+          names, trademarks, service marks, or product names of the Licensor,
+          except as required for reasonable and customary use in describing the
+          origin of the Work and reproducing the content of the NOTICE file.
+
+       7. Disclaimer of Warranty. Unless required by applicable law or
+          agreed to in writing, Licensor provides the Work (and each
+          Contributor provides its Contributions) on an "AS IS" BASIS,
+          WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+          implied, including, without limitation, any warranties or conditions
+          of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+          PARTICULAR PURPOSE. You are solely responsible for determining the
+          appropriateness of using or redistributing the Work and assume any
+          risks associated with Your exercise of permissions under this License.
+
+       8. Limitation of Liability. In no event and under no legal theory,
+          whether in tort (including negligence), contract, or otherwise,
+          unless required by applicable law (such as deliberate and grossly
+          negligent acts) or agreed to in writing, shall any Contributor be
+          liable to You for damages, including any direct, indirect, special,
+          incidental, or consequential damages of any character arising as a
+          result of this License or out of the use or inability to use the
+          Work (including but not limited to damages for loss of goodwill,
+          work stoppage, computer failure or malfunction, or any and all
+          other commercial damages or losses), even if such Contributor
+          has been advised of the possibility of such damages.
+
+       9. Accepting Warranty or Additional Liability. While redistributing
+          the Work or Derivative Works thereof, You may choose to offer,
+          and charge a fee for, acceptance of support, warranty, indemnity,
+          or other liability obligations and/or rights consistent with this
+          License. However, in accepting such obligations, You may act only
+          on Your own behalf and on Your sole responsibility, not on behalf
+          of any other Contributor, and only if You agree to indemnify,
+          defend, and hold each Contributor harmless for any liability
+          incurred by, or claims asserted against, such Contributor by reason
+          of your accepting any such warranty or additional liability.
+
+       END OF TERMS AND CONDITIONS
+
+       APPENDIX: How to apply the Apache License to your work.
+
+          To apply the Apache License to your work, attach the following
+          boilerplate notice, with the fields enclosed by brackets "[]"
+          replaced with your own identifying information. (Don't include
+          the brackets!)  The text should be enclosed in the appropriate
+          comment syntax for the file format. We also recommend that a
+          file or class name and description of purpose be included on the
+          same "printed page" as the copyright notice for easier
+          identification within third-party archives.
+
+       Copyright [yyyy] [name of copyright owner]
+
+       Licensed under the Apache License, Version 2.0 (the "License");
+       you may not use this file except in compliance with the License.
+       You may obtain a copy of the License at
+
+           http://www.apache.org/licenses/LICENSE-2.0
+
+       Unless required by applicable law or agreed to in writing, software
+       distributed under the License is distributed on an "AS IS" BASIS,
+       WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+       See the License for the specific language governing permissions and
+       limitations under the License.
+- name: source/application.cpp
+  content: "#include \"source/application.hpp\"\n#include \"source/graphics_internal.hpp\"\
+    \n\n#include <imgui.h>\n\nnamespace application {\n\ngraphics::internal::SceneSettings\
+    \ scene_settings;\n\ngraphics::scene::Scene editor_scene;\ngraphics::scene::MeshRegistry\
+    \ mesh_registry;\n\nbool initialize() {\n\teditor_scene.addObject(graphics::scene::MeshType::PYRAMID);\n\
+    \n\tauto &cube = editor_scene.addObject(graphics::scene::MeshType::CUBE);\n\t\
+    cube.position = glm::vec3(-1.0, -1.0, -1.0);\n\n\tauto &pyramid = editor_scene.addObject(graphics::scene::MeshType::PYRAMID);\n\
+    \tpyramid.position = glm::vec3(1.0, 1.0, 1.0);\n\n\treturn true;\n}\n\nvoid shutdown()\
+    \ {\n\tauto& context = graphics::internal::context;\n\tvkQueueWaitIdle(context.graphics_queue);\n\
+    \tmesh_registry.destroyAll(context.allocator);\n}\n\nvoid update([[maybe_unused]]\
+    \ double time) {\n    // 1. Начинаем рисовать окно ImGui\n    ImGui::Begin(\"\
+    3D Scene Settings\");\n\n    // --- Позиция камеры ---\n    ImGui::Text(\"Camera\
+    \ Position\");\n    // SliderFloat3 принимает указатель на первый элемент vec3\
+    \ (x), и ImGui сам редактирует x, y, z подряд\n    ImGui::SliderFloat3(\"Position\"\
+    , &scene_settings.camera_pos.x, -10.0f, 10.0f, \"%.2f\");\n\n    ImGui::Text(\"\
+    Camera Target\");\n    ImGui::SliderFloat3(\"Target\", &scene_settings.camera_target.x,\
+    \ -10.0f, 10.0f, \"%.2f\");\n\n    ImGui::Separator();\n\n    // --- Тип проекции\
+    \ ---\n    ImGui::Text(\"Projection Type\");\n    if (ImGui::RadioButton(\"Perspective\"\
+    , scene_settings.is_perspective)) {\n        scene_settings.is_perspective = true;\n\
+    \    }\n    ImGui::SameLine();\n    if (ImGui::RadioButton(\"Orthographic\", !scene_settings.is_perspective))\
+    \ {\n        scene_settings.is_perspective = false;\n    }\n\n    // --- Параметры\
+    \ проекции (меняются в зависимости от типа) ---\n    if (scene_settings.is_perspective)\
+    \ {\n        ImGui::SliderFloat(\"Field of View (FOV)\", &scene_settings.fov_degrees,\
+    \ 10.0f, 120.0f, \"%.1f deg\");\n    } else {\n        ImGui::SliderFloat(\"Ortho\
+    \ Size (Height)\", &scene_settings.ortho_size, 1.0f, 20.0f, \"%.1f\");\n    }\n\
+    \n    ImGui::End();\n\n    graphics::internal::update_scene_settings(scene_settings);\n\
+    }\n\nvoid render(const graphics::internal::FrameData& fd) {\n\t(void)fd;\n}\n\n\
+    graphics::scene::Scene &get_scene() noexcept\n{\n\treturn editor_scene;\n}\n\n\
+    graphics::scene::MeshRegistry &get_mesh_registry() noexcept\n{\n\treturn mesh_registry;\n\
+    }\n\n} // namespace application"
+- name: source/main.cpp
+  content: "#include <cstdint>\n\n#include <iostream>\n\n#define GLFW_INCLUDE_NONE\n\
+    #include <GLFW/glfw3.h>\n\n#include <imgui.h>\n#include <backends/imgui_impl_glfw.h>\n\
+    \n#include \"graphics_internal.hpp\"\n#include \"application.hpp\"\n\nnamespace\
+    \ {\n\nconstexpr int32_t default_window_width = 1280;\nconstexpr int32_t default_window_height\
+    \ = 720;\n\nconstexpr char default_window_title[] = \"Vulkan Starter App\";\n\n\
+    GLFWwindow* glfw_window;\n\n} // namespace\n\nint main() {\n\tint status = EXIT_SUCCESS;\n\
+    \n\tif (!glfwInit()) {\n\t\tstd::cerr << \"Failed to initialize GLFW\\n\";\n\t\
+    \treturn EXIT_FAILURE;\n\t}\n\n\tglfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);\n\
+    \n\tglfw_window = glfwCreateWindow(default_window_width, default_window_height,\n\
+    \t                               default_window_title, nullptr, nullptr);\n\t\
+    if (glfw_window == nullptr) {\n\t\tstatus = EXIT_FAILURE;\n\t\tgoto err_null_window;\n\
+    \t}\n\n\tglfwSetFramebufferSizeCallback(glfw_window, [](GLFWwindow*, int width,\
+    \ int height){\n\t\tif (width == 0 || height == 0) {\n\t\t\treturn;\n\t\t}\n\n\
+    \t\tgraphics::internal::resize(width, height);\n\t});\n\n\tif (ImGui::CreateContext()\
+    \ == nullptr) {\n\t\tstd::cerr << \"Failed to create ImGUI context\\n\";\n\t\t\
+    status = EXIT_FAILURE;\n\t\tgoto err_imgui_init;\n\t}\n\n\tif (!ImGui_ImplGlfw_InitForVulkan(glfw_window,\
+    \ true)) {\n\t\tstd::cerr << \"Failed to initialize ImGUI GLFW backend for Vulkan\
+    \ renderer\\n\";\n\t\tstatus = EXIT_FAILURE;\n\t\tgoto err_imgui_glfw_init;\n\t\
+    }\n\n\tif (!graphics::internal::initialize(glfw_window)) {\n\t\tstd::cerr << \"\
+    Failed to initialize graphics\\n\";\n\t\tstatus = EXIT_FAILURE;\n\t\tgoto err_graphics_init;\n\
+    \t}\n\n\tif (!application::initialize()) {\n\t\tstd::cerr << \"Failed to initialize\
+    \ application\\n\";\n\t\tstatus = EXIT_FAILURE;\n\t\tgoto err_application_init;\n\
+    \t}\n\n\twhile (!glfwWindowShouldClose(glfw_window)) {\n\t\tconst double time\
+    \ = glfwGetTime();\n\n\t\tglfwPollEvents();\n\t\tImGui_ImplGlfw_NewFrame();\n\n\
+    \t\tImGui::NewFrame();\n\t\tapplication::update(time);\n\t\tImGui::Render();\n\
+    \n\t\tgraphics::internal::FrameData fd = graphics::internal::prepare();\n\t\t\
+    application::render(fd);\n\t\tgraphics::internal::submit_and_present(application::get_scene(),\
+    \ application::get_mesh_registry());\n\t}\n\n\tapplication::shutdown();\nerr_application_init:\n\
+    \tgraphics::internal::shutdown();\nerr_graphics_init:\n\tImGui_ImplGlfw_Shutdown();\n\
+    err_imgui_glfw_init:\n\tImGui::DestroyContext();\nerr_imgui_init:\n\tglfwDestroyWindow(glfw_window);\n\
+    err_null_window:\n\tglfwTerminate();\n\n\treturn status;\n}"
+- name: source/graphics_internal.cpp
+  content: "#include \"source/graphics_internal.hpp\"\n\n#include <iostream>\n#include\
+    \ <vector>\n#include <stdexcept>\n#include <array>\n#include <vector>\n#include\
+    \ <fstream>\n\n#include <vulkan/vulkan.h>\n\n#include <GLFW/glfw3.h>\n\n#include\
+    \ <VkBootstrap.h>\n\n#define VMA_IMPLEMENTATION\n#include <vk_mem_alloc.h>\n\n\
+    #include <glm/gtc/matrix_transform.hpp>\n\n#include <backends/imgui_impl_vulkan.h>\n\
+    \nnamespace graphics::internal {\n\nnamespace {\n\nVkInstance vk_instance;\nuint32_t\
+    \ vk_api_version;\nVkSurfaceKHR vk_surface;\n\nVkSwapchainKHR vk_swapchain;\n\
+    std::vector<VkImage> vk_swapchain_images;\nstd::vector<VkImageView> vk_swapchain_image_views;\n\
+    uint32_t vk_swapchain_current_image;\n\nuint32_t vk_swapchain_resize_width;\n\
+    uint32_t vk_swapchain_resize_height;\nbool vk_swapchain_resize_require;\n\nVkFormat\
+    \ vk_depth_buffer_format = VK_FORMAT_UNDEFINED;\nVkImage vk_image_depth_buffer;\n\
+    VmaAllocation vma_allocation_depth_buffer;\nVkImageView vk_image_view_depth_buffer;\n\
+    \nstd::vector<VkFramebuffer> vk_framebuffers;\n\nVkSemaphore vk_semaphore_image_available;\n\
+    std::vector<VkSemaphore> vk_semaphores_image_finished;\nVkFence vk_fence_frame_in_flight;\n\
+    \nVkCommandPool vk_command_pool;\nVkCommandBuffer vk_command_buffer;\n\n/* Для\
+    \ ImGUI */\nVkDescriptorPool vk_imgui_descriptor_pool;\nVkRenderPass vk_imgui_render_pass;\n\
+    \nstd::vector<VkFramebuffer> vk_imgui_framebuffers;\nVkCommandPool vk_imgui_command_pool;\n\
+    VkCommandBuffer vk_imgui_command_buffer;\n\n\nstd::vector<VkFramebuffer> vk_scene_framebuffers;\n\
+    \n/*Для проекция*/\nstd::vector<VkBuffer> uniform_buffers;\nstd::vector<VkDeviceMemory>\
+    \ uniform_buffers_memory;\nstd::vector<VkDescriptorSet> vk_descriptor_sets;\n\n\
+    VkDescriptorSetLayout vk_descriptor_set_layout = VK_NULL_HANDLE;\nVkDescriptorPool\
+    \ vk_scene_descriptor_pool = VK_NULL_HANDLE;\n\n// Для Pipeline-а отрисовки\n\
+    VkPipelineLayout vk_pipeline_layout = VK_NULL_HANDLE;\nVkPipeline vk_graphics_pipeline\
+    \ = VK_NULL_HANDLE;\n\nstruct CameraUBO{\n\tglm::mat4 view;  // Матрица вида (где\
+    \ стоит камера)\n\tglm::mat4 proj;  // Матрица проекции (наша \"линза\")\n};\n\
+    \nstruct ObjectPushConstants\n{\n\tglm::mat4 model;\n};\n\nuint32_t findMemoryType(uint32_t\
+    \ typeFilter, VkMemoryPropertyFlags properties) {\n    VkPhysicalDeviceMemoryProperties\
+    \ memProperties;\n    vkGetPhysicalDeviceMemoryProperties(context.physical_device,\
+    \ &memProperties);\n\n    for (uint32_t i = 0; i < memProperties.memoryTypeCount;\
+    \ i++) {\n        if ((typeFilter & (1 << i)) &&\n            (memProperties.memoryTypes[i].propertyFlags\
+    \ & properties) == properties) {\n            return i;\n        }\n    }\n\n\
+    \    throw std::runtime_error(\"Failed to find suitable memory type!\");\n}\n\n\
+    ///< TODO переписать Vertex и Index\nvoid createBuffer(VkDeviceSize size, VkBufferUsageFlags\
+    \ usage, VkMemoryPropertyFlags properties, VkBuffer& buffer, VkDeviceMemory& bufferMemory)\
+    \ {\n    VkBufferCreateInfo bufferInfo{};\n    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;\n\
+    \    bufferInfo.size = size;\n    bufferInfo.usage = usage;\n    bufferInfo.sharingMode\
+    \ = VK_SHARING_MODE_EXCLUSIVE;\n\n    if (vkCreateBuffer(context.device, &bufferInfo,\
+    \ nullptr, &buffer) != VK_SUCCESS) {\n        throw std::runtime_error(\"failed\
+    \ to create buffer!\");\n    }\n\n    VkMemoryRequirements memRequirements;\n\
+    \    vkGetBufferMemoryRequirements(context.device, buffer, &memRequirements);\n\
+    \n    VkMemoryAllocateInfo allocInfo{};\n    allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;\n\
+    \    allocInfo.allocationSize = memRequirements.size;\n    allocInfo.memoryTypeIndex\
+    \ = findMemoryType(memRequirements.memoryTypeBits, properties);\n\n    if (vkAllocateMemory(context.device,\
+    \ &allocInfo, nullptr, &bufferMemory) != VK_SUCCESS) {\n        throw std::runtime_error(\"\
+    failed to allocate buffer memory!\");\n    }\n\n    vkBindBufferMemory(context.device,\
+    \ buffer, bufferMemory, 0);\n}\n\nvoid createUniformBuffers(){\n\tVkDeviceSize\
+    \ bufferSize = sizeof(CameraUBO);\n\n    uniform_buffers.resize(vk_swapchain_images.size());\n\
+    \    uniform_buffers_memory.resize(vk_swapchain_images.size());\n\n    for (size_t\
+    \ i = 0; i < vk_swapchain_images.size(); i++) {\n        createBuffer(bufferSize,\n\
+    \                     VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,\n                  \
+    \   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,\n\
+    \                     uniform_buffers[i],\n                     uniform_buffers_memory[i]);\n\
+    \    }\n}\n\nbool createDescriptorSets() {\n    // 1. Создаем Layout (шаблон того,\
+    \ что мы ожидаем в шейдере)\n    VkDescriptorSetLayoutBinding uboLayoutBinding{};\n\
+    \    uboLayoutBinding.binding = 0; // Должно совпадать с layout(binding = 0) в\
+    \ шейдере\n    uboLayoutBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;\n\
+    \    uboLayoutBinding.descriptorCount = 1;\n    uboLayoutBinding.stageFlags =\
+    \ VK_SHADER_STAGE_VERTEX_BIT; // Только вершинный шейдер\n\n    VkDescriptorSetLayoutCreateInfo\
+    \ layoutInfo{};\n    layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;\n\
+    \    layoutInfo.bindingCount = 1;\n    layoutInfo.pBindings = &uboLayoutBinding;\n\
+    \n    if (vkCreateDescriptorSetLayout(context.device, &layoutInfo, nullptr, &vk_descriptor_set_layout)\
+    \ != VK_SUCCESS) {\n        std::cerr << \"Failed to create descriptor set layout!\\\
+    n\";\n        return false;\n    }\n\n    // 2. Создаем Pool (откуда будем брать\
+    \ дескрипторы)\n    VkDescriptorPoolSize poolSize{};\n    poolSize.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;\n\
+    \    poolSize.descriptorCount = static_cast<uint32_t>(vk_swapchain_images.size());\n\
+    \n    VkDescriptorPoolCreateInfo poolInfo{};\n    poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;\n\
+    \    poolInfo.poolSizeCount = 1;\n    poolInfo.pPoolSizes = &poolSize;\n    poolInfo.maxSets\
+    \ = static_cast<uint32_t>(vk_swapchain_images.size());\n\n    if (vkCreateDescriptorPool(context.device,\
+    \ &poolInfo, nullptr, &vk_scene_descriptor_pool) != VK_SUCCESS) {\n        std::cerr\
+    \ << \"Failed to create descriptor pool!\\n\";\n        return false;\n    }\n\
+    \n    // 3. Выделяем сами Descriptor Sets (по одному на каждый кадр swapchain)\n\
+    \    std::vector<VkDescriptorSetLayout> layouts(vk_swapchain_images.size(), vk_descriptor_set_layout);\n\
+    \    VkDescriptorSetAllocateInfo allocInfo{};\n    allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;\n\
+    \    allocInfo.descriptorPool = vk_scene_descriptor_pool;\n    allocInfo.descriptorSetCount\
+    \ = static_cast<uint32_t>(vk_swapchain_images.size());\n    allocInfo.pSetLayouts\
+    \ = layouts.data();\n\n    vk_descriptor_sets.resize(vk_swapchain_images.size());\n\
+    \    if (vkAllocateDescriptorSets(context.device, &allocInfo, vk_descriptor_sets.data())\
+    \ != VK_SUCCESS) {\n        std::cerr << \"Failed to allocate descriptor sets!\\\
+    n\";\n        return false;\n    }\n\n    // 4. Обновляем Descriptor Sets, указывая\
+    \ на наши конкретные VkBuffer\n    for (size_t i = 0; i < vk_swapchain_images.size();\
+    \ i++) {\n        VkDescriptorBufferInfo bufferInfo{};\n        bufferInfo.buffer\
+    \ = uniform_buffers[i];\n        bufferInfo.offset = 0;\n\t\tbufferInfo.range\
+    \ = sizeof(CameraUBO);\n\n        VkWriteDescriptorSet descriptorWrite{};\n  \
+    \      descriptorWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;\n     \
+    \   descriptorWrite.dstSet = vk_descriptor_sets[i];\n        descriptorWrite.dstBinding\
+    \ = 0;\n        descriptorWrite.dstArrayElement = 0;\n        descriptorWrite.descriptorType\
+    \ = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;\n        descriptorWrite.descriptorCount\
+    \ = 1;\n        descriptorWrite.pBufferInfo = &bufferInfo;\n\n        vkUpdateDescriptorSets(context.device,\
+    \ 1, &descriptorWrite, 0, nullptr);\n    }\n\n    return true;\n}\n\nVkFormat\
+    \ selectDepthFormat(VkPhysicalDevice physical_device) {\n\t// Prefer the original\
+    \ format and preserve stencil support in the fallback.\n\tconst VkFormat candidates[]\
+    \ = {\n\t\tVK_FORMAT_D24_UNORM_S8_UINT,\n\t\tVK_FORMAT_D32_SFLOAT_S8_UINT,\n\t\
+    };\n\n\tfor (VkFormat format : candidates) {\n\t\tVkFormatProperties properties{};\n\
+    \t\tvkGetPhysicalDeviceFormatProperties(physical_device, format, &properties);\n\
+    \t\tif (properties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)\
+    \ {\n\t\t\treturn format;\n\t\t}\n\t}\n\n\treturn VK_FORMAT_UNDEFINED;\n}\n\n\
+    bool initializeImGUI() {\n\tconst VkDescriptorPoolSize descriptor_pool_sizes[]\
+    \ = {\n\t\t{\n\t\t\t.type = VK_DESCRIPTOR_TYPE_SAMPLER,\n\t\t\t.descriptorCount\
+    \ = IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE,\n\t\t},\n\t\t{\n\t\t\t.type =\
+    \ VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,\n\t\t\t.descriptorCount = IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE,\n\
+    \t\t},\n\t};\n\n\tconst VkDescriptorPoolCreateInfo descriptor_pool = {\n\t\t.sType\
+    \ = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,\n\t\t.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,\n\
+    \t\t.maxSets = uint32_t(vk_swapchain_images.size()),\n\t\t.poolSizeCount = sizeof(descriptor_pool_sizes)\
+    \ / sizeof(descriptor_pool_sizes[0]),\n\t\t.pPoolSizes = descriptor_pool_sizes,\n\
+    \t};\n\n\tif (vkCreateDescriptorPool(context.device, &descriptor_pool, nullptr,\n\
+    \t\t\t\t\t\t\t   &vk_imgui_descriptor_pool) != VK_SUCCESS) {\n\t\tstd::cerr <<\
+    \ \"Failed to create Vulkan descriptor pool for ImGUI rendering\\n\";\n\t\treturn\
+    \ false;\n\t}\n\n\tconst VkAttachmentDescription render_pass_attachment = {\n\t\
+    \t.format = context.swapchain_format,\n\t\t.samples = VK_SAMPLE_COUNT_1_BIT,\n\
+    \t\t.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,\n\t\t.storeOp = VK_ATTACHMENT_STORE_OP_STORE,\n\
+    \t\t.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,\n\t\t.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,\n\
+    \t\t.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,\n\t\t.finalLayout\
+    \ = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,\n\t};\n\n\tconst VkAttachmentReference render_pass_attachment_ref\
+    \ = {\n\t\t.attachment = 0,\n\t\t.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,\n\
+    \t};\n\n\tconst VkSubpassDescription render_pass_subpass = {\n\t\t.pipelineBindPoint\
+    \ = VK_PIPELINE_BIND_POINT_GRAPHICS,\n\t\t.colorAttachmentCount = 1,\n\t\t.pColorAttachments\
+    \ = &render_pass_attachment_ref,\n\t};\n\n\tconst VkSubpassDependency render_pass_dependency\
+    \ = {\n\t\t.srcSubpass = VK_SUBPASS_EXTERNAL,\n\t\t.dstSubpass = 0,\n\t\t.srcStageMask\
+    \ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,\n\t\t.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,\n\
+    \t\t.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,\n\t\t.dstAccessMask\
+    \ = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |\n\t\t\t\t\t\t VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,\n\
+    \t\t.dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT,\n\t};\n\n\tconst VkRenderPassCreateInfo\
+    \ render_pass = {\n\t\t.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,\n\t\
+    \t.attachmentCount = 1,\n\t\t.pAttachments = &render_pass_attachment,\n\t\t.subpassCount\
+    \ = 1,\n\t\t.pSubpasses = &render_pass_subpass,\n\t\t.dependencyCount = 1,\n\t\
+    \t.pDependencies = &render_pass_dependency,\n\t};\n\n\tif (vkCreateRenderPass(context.device,\
+    \ &render_pass, nullptr,\n\t\t\t\t\t\t   &vk_imgui_render_pass) != VK_SUCCESS)\
+    \ {\n\t\tstd::cerr << \"Failed to create Vulkan render pass for ImGUI rendering\\\
+    n\";\n\t\treturn false;\n\t}\n\n\tconst uint32_t swapchain_images_count = uint32_t(vk_swapchain_images.size());\n\
+    \n\tvk_imgui_framebuffers.resize(swapchain_images_count);\n\n\tVkFramebufferCreateInfo\
+    \ framebuffer = {\n\t\t.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,\n\t\
+    \t.renderPass = vk_imgui_render_pass,\n\t\t.attachmentCount = 1,\n\t\t.width =\
+    \ context.swapchain_extent.width,\n\t\t.height = context.swapchain_extent.height,\n\
+    \t\t.layers = 1,\n\t};\n\n\tfor (uint32_t i = 0; i < swapchain_images_count; ++i)\
+    \ {\n\t\tframebuffer.pAttachments = &vk_swapchain_image_views[i];\n\n\t\tif (vkCreateFramebuffer(context.device,\
+    \ &framebuffer, nullptr,\n\t\t\t\t\t\t\t\t&vk_imgui_framebuffers[i]) != VK_SUCCESS)\
+    \ {\n\t\t\tstd::cerr << \"Failed to create Vulkan framebuffer #\" << i << \" for\
+    \ ImGUI rendering\\n\";\n\t\t\treturn false;\n\t\t}\n\t}\n\n\tconst VkCommandPoolCreateInfo\
+    \ command_pool = {\n\t\t.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,\n\
+    \t\t.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,\n\t\t.queueFamilyIndex\
+    \ = context.graphics_queue_index,\n\t};\n\n\tif (vkCreateCommandPool(context.device,\
+    \ &command_pool, nullptr,\n\t\t\t\t\t\t\t&vk_imgui_command_pool) != VK_SUCCESS)\
+    \ {\n\t\tstd::cerr << \"Failed to create Vulkan command pool for ImGUI rendering\\\
+    n\";\n\t\treturn false;\n\t}\n\n\tconst VkCommandBufferAllocateInfo command_buffer\
+    \ = {\n\t\t.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,\n\t\t.commandPool\
+    \ = vk_imgui_command_pool,\n\t\t.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,\n\t\t\
+    .commandBufferCount = 1,\n\t};\n\n\tif (vkAllocateCommandBuffers(context.device,\
+    \ &command_buffer,\n\t\t\t\t\t\t\t\t &vk_imgui_command_buffer) != VK_SUCCESS)\
+    \ {\n\t\tstd::cerr << \"Failed to create Vulkan command buffer for ImGUI rendering\\\
+    n\";\n\t\treturn false;\n\t}\n\n\tImGui_ImplVulkan_InitInfo init = {\n\t\t.ApiVersion\
+    \ = vk_api_version,\n\t\t.Instance = vk_instance,\n\t\t.PhysicalDevice = context.physical_device,\n\
+    \t\t.Device = context.device,\n\t\t.QueueFamily = context.graphics_queue_index,\n\
+    \t\t.Queue = context.graphics_queue,\n\t\t.DescriptorPool = vk_imgui_descriptor_pool,\n\
+    \t\t.MinImageCount = swapchain_images_count,\n\t\t.ImageCount = swapchain_images_count,\n\
+    \t\t.PipelineInfoMain = {\n\t\t\t.RenderPass = vk_imgui_render_pass,\n\t\t},\n\
+    \t};\n\n\treturn ImGui_ImplVulkan_Init(&init);\n}\n\n// 1. Чтение файла шейдера\
+    \ в вектор байтов\nstd::vector<char> loadShader(const std::string& filename) {\n\
+    \    std::ifstream file(filename, std::ios::ate | std::ios::binary);\n    if (!file.is_open())\
+    \ {\n        throw std::runtime_error(\"Failed to open shader file: \" + filename\
+    \ + \n                                 \"\\nУбедитесь, что запускаете программу\
+    \ из правильной директории, где есть папка shaders/\");\n    }\n    size_t fileSize\
+    \ = (size_t)file.tellg();\n    std::vector<char> buffer(fileSize);\n    file.seekg(0);\n\
+    \    file.read(buffer.data(), fileSize);\n    file.close();\n    return buffer;\n\
+    }\n\n// 2. Создание VkShaderModule из прочитанных байтов\nVkShaderModule createShaderModule(const\
+    \ std::vector<char>& code) {\n    VkShaderModuleCreateInfo createInfo{};\n   \
+    \ createInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;\n    createInfo.codeSize\
+    \ = code.size();\n    createInfo.pCode = reinterpret_cast<const uint32_t*>(code.data());\n\
+    \n    VkShaderModule shaderModule;\n    if (vkCreateShaderModule(context.device,\
+    \ &createInfo, nullptr, &shaderModule) != VK_SUCCESS) {\n        throw std::runtime_error(\"\
+    Failed to create shader module!\");\n    }\n    return shaderModule;\n}\n\nbool\
+    \ createGraphicsPipeline() {\n    auto vert_shader_code = loadShader(\"shaders/scene.vert.spv\"\
+    );\n    auto frag_shader_code = loadShader(\"shaders/scene.frag.spv\");\n\n  \
+    \  VkShaderModule vert_shader_module = createShaderModule(vert_shader_code);\n\
+    \    VkShaderModule frag_shader_module = createShaderModule(frag_shader_code);\n\
+    \n    VkPipelineShaderStageCreateInfo vert_stage = {\n        .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,\n\
+    \        .stage = VK_SHADER_STAGE_VERTEX_BIT,\n        .module = vert_shader_module,\n\
+    \        .pName = \"main\",\n    };\n\n    VkPipelineShaderStageCreateInfo frag_stage\
+    \ = {\n        .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,\n\
+    \        .stage = VK_SHADER_STAGE_FRAGMENT_BIT,\n        .module = frag_shader_module,\n\
+    \        .pName = \"main\",\n    };\n\n    std::array<VkPipelineShaderStageCreateInfo,\
+    \ 2> shader_stages = {vert_stage, frag_stage};\n\n    VkVertexInputBindingDescription\
+    \ binding_desc = {\n        .binding = 0,\n        .stride = sizeof(common::Vertex),\n\
+    \        .inputRate = VK_VERTEX_INPUT_RATE_VERTEX,\n    };\n\n    std::array<VkVertexInputAttributeDescription,\
+    \ 2> attr_descs = {\n        VkVertexInputAttributeDescription{0, 0, VK_FORMAT_R32G32B32_SFLOAT,\
+    \ offsetof(common::Vertex, pos)},\n        VkVertexInputAttributeDescription{1,\
+    \ 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(common::Vertex, color)},\n    };\n\n\
+    \    VkPipelineVertexInputStateCreateInfo vertex_input = {\n        .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,\n\
+    \        .vertexBindingDescriptionCount = 1,\n        .pVertexBindingDescriptions\
+    \ = &binding_desc,\n        .vertexAttributeDescriptionCount = static_cast<uint32_t>(attr_descs.size()),\n\
+    \        .pVertexAttributeDescriptions = attr_descs.data(),\n    };\n\n    VkPipelineInputAssemblyStateCreateInfo\
+    \ input_assembly = {\n        .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,\n\
+    \        .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,\n        .primitiveRestartEnable\
+    \ = VK_FALSE,\n    };\n\n    VkPipelineViewportStateCreateInfo viewport_state\
+    \ = {\n        .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,\n\
+    \        .viewportCount = 1,\n        .scissorCount = 1,\n    };\n\n    VkPipelineRasterizationStateCreateInfo\
+    \ rasterizer = {\n        .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,\n\
+    \        .depthClampEnable = VK_FALSE,\n        .rasterizerDiscardEnable = VK_FALSE,\n\
+    \        .polygonMode = VK_POLYGON_MODE_FILL,\n        .cullMode = VK_CULL_MODE_BACK_BIT,\n\
+    \        .frontFace = VK_FRONT_FACE_CLOCKWISE,\n        .depthBiasEnable = VK_FALSE,\n\
+    \        .lineWidth = 1.0f,\n    };\n\n    VkPipelineMultisampleStateCreateInfo\
+    \ multisampling = {\n        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,\n\
+    \        .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT,\n    };\n\n    VkPipelineDepthStencilStateCreateInfo\
+    \ depth_stencil = {\n        .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,\n\
+    \        .depthTestEnable = VK_TRUE,\n        .depthWriteEnable = VK_TRUE,\n \
+    \       .depthCompareOp = VK_COMPARE_OP_LESS,\n        .depthBoundsTestEnable\
+    \ = VK_FALSE,\n        .stencilTestEnable = VK_FALSE,\n    };\n\n    VkPipelineColorBlendAttachmentState\
+    \ color_blend_attachment = {\n        .blendEnable = VK_FALSE,\n        .colorWriteMask\
+    \ = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | \n                 \
+    \         VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,\n    };\n\n   \
+    \ VkPipelineColorBlendStateCreateInfo color_blending = {\n        .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,\n\
+    \        .logicOpEnable = VK_FALSE,\n        .attachmentCount = 1,\n        .pAttachments\
+    \ = &color_blend_attachment,\n    };\n\n    std::array<VkDynamicState, 2> dynamic_states\
+    \ = {\n        VK_DYNAMIC_STATE_VIEWPORT,\n        VK_DYNAMIC_STATE_SCISSOR,\n\
+    \    };\n\n    VkPipelineDynamicStateCreateInfo dynamic_state = {\n        .sType\
+    \ = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,\n        .dynamicStateCount\
+    \ = static_cast<uint32_t>(dynamic_states.size()),\n        .pDynamicStates = dynamic_states.data(),\n\
+    \    };\n\n\tVkPushConstantRange push_constant_range{};\n\tpush_constant_range.stageFlags\
+    \ = VK_SHADER_STAGE_VERTEX_BIT;\n\tpush_constant_range.offset = 0;\n\tpush_constant_range.size\
+    \ = sizeof(ObjectPushConstants);\n\n    VkPipelineLayoutCreateInfo pipeline_layout_info\
+    \ = {\n        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,\n     \
+    \   .setLayoutCount = 1,\n        .pSetLayouts = &vk_descriptor_set_layout,\n\t\
+    \t.pushConstantRangeCount = 1,\n\t\t.pPushConstantRanges = &push_constant_range\n\
+    \    };\n\n    if (vkCreatePipelineLayout(context.device, &pipeline_layout_info,\
+    \ nullptr, &vk_pipeline_layout) != VK_SUCCESS) {\n        std::cerr << \"Failed\
+    \ to create pipeline layout\\n\";\n        return false;\n    }\n\n    VkGraphicsPipelineCreateInfo\
+    \ pipeline_info = {\n        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,\n\
+    \        .stageCount = 2,\n        .pStages = shader_stages.data(),\n        .pVertexInputState\
+    \ = &vertex_input,\n        .pInputAssemblyState = &input_assembly,\n        .pViewportState\
+    \ = &viewport_state,\n        .pRasterizationState = &rasterizer,\n        .pMultisampleState\
+    \ = &multisampling,\n        .pDepthStencilState = &depth_stencil,\n        .pColorBlendState\
+    \ = &color_blending,\n        .pDynamicState = &dynamic_state,\n        .layout\
+    \ = vk_pipeline_layout,\n        .renderPass = context.render_pass,\n        .subpass\
+    \ = 0,\n    };\n\n    if (vkCreateGraphicsPipelines(context.device, VK_NULL_HANDLE,\
+    \ 1, &pipeline_info, nullptr, &vk_graphics_pipeline) != VK_SUCCESS) {\n      \
+    \  std::cerr << \"Failed to create graphics pipeline\\n\";\n        return false;\n\
+    \    }\n\n    vkDestroyShaderModule(context.device, vert_shader_module, nullptr);\n\
+    \    vkDestroyShaderModule(context.device, frag_shader_module, nullptr);\n\n \
+    \   return true;\n}\n\nbool initializeScene() {\n\tif (! createGraphicsPipeline())\
+    \ {\n\t\tstd::cerr << \"Failed to create graphics pipeline\\n\";\n\t\treturn false;\n\
+    \t}\n\n\treturn true;\n}\n\nvoid drawImGUI() {\n\tvkResetCommandBuffer(vk_imgui_command_buffer,\
+    \ 0);\n\n\tconst VkCommandBufferBeginInfo command_buffer_begin = {\n\t\t.sType\
+    \ = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,\n\t\t.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,\n\
+    \t};\n\t\n\tvkBeginCommandBuffer(vk_imgui_command_buffer, &command_buffer_begin);\n\
+    \n\tconst VkRenderPassBeginInfo render_pass_begin = {\n\t\t.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,\n\
+    \t\t.renderPass = vk_imgui_render_pass,\n\t\t.framebuffer = vk_imgui_framebuffers[vk_swapchain_current_image],\n\
+    \t\t.renderArea = { .extent = context.swapchain_extent },\n\t};\n\n\tvkCmdBeginRenderPass(vk_imgui_command_buffer,\
+    \ &render_pass_begin, VK_SUBPASS_CONTENTS_INLINE);\n\n\tImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(),\
+    \ vk_imgui_command_buffer);\n\n\tvkCmdEndRenderPass(vk_imgui_command_buffer);\n\
+    \n\tvkEndCommandBuffer(vk_imgui_command_buffer);\n}\n\nvoid drawScene(const scene::Scene&\
+    \ scene, scene::MeshRegistry& mesh_registry) {\n    vkResetCommandBuffer(vk_command_buffer,\
+    \ 0);\n\n    const VkCommandBufferBeginInfo command_buffer_begin = {\n       \
+    \ .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,\n        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,\n\
+    \    };\n    vkBeginCommandBuffer(vk_command_buffer, &command_buffer_begin);\n\
+    \n    VkClearValue clear_color = {{{0.1f, 0.1f, 0.2f, 1.0f}}};\n\tVkClearValue\
+    \ clear_depth = {1.0f, 0};\n    std::array<VkClearValue, 2> clear_values = {clear_color,\
+    \ clear_depth};\n\n    const VkRenderPassBeginInfo render_pass_begin = {\n   \
+    \     .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,\n        .renderPass\
+    \ = context.render_pass, // <-- ИСПОЛЬЗУЕМ СУЩЕСТВУЮЩИЙ\n        .framebuffer\
+    \ = vk_framebuffers[vk_swapchain_current_image], // <-- ИСПОЛЬЗУЕМ СУЩЕСТВУЮЩИЙ\n\
+    \        .renderArea = { .extent = context.swapchain_extent },\n        .clearValueCount\
+    \ = static_cast<uint32_t>(clear_values.size()),\n        .pClearValues = clear_values.data(),\n\
+    \    };\n\n    vkCmdBeginRenderPass(vk_command_buffer, &render_pass_begin, VK_SUBPASS_CONTENTS_INLINE);\n\
+    \n    vkCmdBindPipeline(vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk_graphics_pipeline);\n\
+    \n    vkCmdBindDescriptorSets(vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,\n\
+    \                            vk_pipeline_layout, 0, 1,\n                     \
+    \       &vk_descriptor_sets[vk_swapchain_current_image], 0, nullptr);\n\n    VkViewport\
+    \ viewport = {\n        .x = 0.0f,\n        .y = 0.0f,\n        .width = static_cast<float>(context.swapchain_extent.width),\n\
+    \        .height = static_cast<float>(context.swapchain_extent.height),\n    \
+    \    .minDepth = 0.0f,\n        .maxDepth = 1.0f,\n    };\n    vkCmdSetViewport(vk_command_buffer,\
+    \ 0, 1, &viewport);\n\n    VkRect2D scissor = {\n        .offset = {0, 0},\n \
+    \       .extent = context.swapchain_extent,\n    };\n    vkCmdSetScissor(vk_command_buffer,\
+    \ 0, 1, &scissor);\n\n\tfor(const auto &object : scene.objects())\n\t{\n\t\tif(!\
+    \ object.visible)\n\t\t{\n\t\t\tcontinue;\n\t\t}\n\n\t\tGpuMesh &mesh = mesh_registry.get(context.allocator,\
+    \ object.mesh_type);\n\n\t\tObjectPushConstants push_constants{\n\t\t\t.model\
+    \ = object.getModelMatrix()\n\t\t};\n\n\t\tvkCmdPushConstants(vk_command_buffer,\
+    \ vk_pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push_constants), &push_constants);\n\
+    \n\t\tconst VkDeviceSize offsets[] = {0};\n\n\t\tvkCmdBindVertexBuffers(\n\t\t\
+    \tvk_command_buffer,\n\t\t\t0,\n\t\t\t1,\n\t\t\t&mesh.vertex_buffer,\n\t\t\toffsets\n\
+    \t\t);\n\n\t\tvkCmdBindIndexBuffer(\n\t\t\tvk_command_buffer,\n\t\t\tmesh.index_buffer,\n\
+    \t\t\t0,\n\t\t\tmesh.index_type\n\t\t);\n\n\t\tvkCmdDrawIndexed(\n\t\t\tvk_command_buffer,\n\
+    \t\t\tmesh.index_count,\n\t\t\t1,\n\t\t\t0,\n\t\t\t0,\n\t\t\t0\n\t\t);\n\t}\n\n\
+    \tvkCmdEndRenderPass(vk_command_buffer);\n\tvkEndCommandBuffer(vk_command_buffer);\n\
+    }\n\nbool rebuildSwapchain(uint32_t width, uint32_t height) {\n\tvkQueueWaitIdle(context.graphics_queue);\n\
+    \n\tvkb::SwapchainBuilder sb(context.physical_device, context.device, vk_surface,\n\
+    \t                         context.graphics_queue_index, context.graphics_queue_index);\n\
+    \n\tauto sb_result = sb.set_desired_extent(width, height)\n\t                \
+    \   .use_default_format_selection()\n\t\t\t\t\t   .set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR)\n\
+    \t\t\t\t\t   .use_default_image_usage_flags()\n\t\t\t\t\t   .set_old_swapchain(vk_swapchain)\n\
+    \t\t\t\t\t   .build();\n\tif (!sb_result) {\n\t\tstd::cerr << sb_result.error().message()\
+    \ << '\\n';\n\t}\n\n\tauto vkb_swapchain = sb_result.value();\n\n\tfor (size_t\
+    \ i = 0, n = vk_swapchain_image_views.size(); i < n; ++i) {\n\t\tvkDestroyFramebuffer(context.device,\
+    \ vk_imgui_framebuffers[i], nullptr);\n\t\tvkDestroyFramebuffer(context.device,\
+    \ vk_framebuffers[i], nullptr);\n\t\tvkDestroyImageView(context.device, vk_swapchain_image_views[i],\
+    \ nullptr);\n\t}\n\n\tvkDestroySwapchainKHR(context.device, vk_swapchain, nullptr);\n\
+    \n\tvk_swapchain = vkb_swapchain.swapchain;\n\tcontext.swapchain_format = vkb_swapchain.image_format;\n\
+    \tcontext.swapchain_extent = vkb_swapchain.extent;\n\n\tauto swapchain_images\
+    \ = vkb_swapchain.get_images().value();\n\tauto swapchain_image_views = vkb_swapchain.get_image_views().value();\n\
+    \n\tvk_swapchain_images = std::move(swapchain_images);\n\tvk_swapchain_image_views\
+    \ = std::move(swapchain_image_views);\n\n\tvkDestroyImageView(context.device,\
+    \ vk_image_view_depth_buffer, nullptr);\n\tvmaDestroyImage(context.allocator,\
+    \ vk_image_depth_buffer, vma_allocation_depth_buffer);\n\n\tconst VkImageCreateInfo\
+    \ depth_buffer = {\n\t\t.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,\n\t\t.imageType\
+    \ = VK_IMAGE_TYPE_2D,\n\t\t.format = vk_depth_buffer_format,\n\t\t.extent = {\
+    \ context.swapchain_extent.width, context.swapchain_extent.height, 1 },\n\t\t\
+    .mipLevels = 1,\n\t\t.arrayLayers = 1,\n\t\t.samples = VK_SAMPLE_COUNT_1_BIT,\n\
+    \t\t.tiling = VK_IMAGE_TILING_OPTIMAL,\n\t\t.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,\n\
+    \t\t.sharingMode = VK_SHARING_MODE_EXCLUSIVE,\n\t\t.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,\n\
+    \t};\n\n\tconst VmaAllocationCreateInfo depth_buffer_allocation = {\n\t\t.usage\
+    \ = VMA_MEMORY_USAGE_AUTO,\n\t};\n\n\tif (vmaCreateImage(context.allocator, &depth_buffer,\
+    \ &depth_buffer_allocation,\n\t\t\t\t\t   &vk_image_depth_buffer, &vma_allocation_depth_buffer,\n\
+    \t\t\t\t\t   nullptr) != VK_SUCCESS) {\n\t\tstd::cerr << \"Failed to allocate\
+    \ and create Vulkan image for depth buffer\\n\";\n\t\treturn false;\n\t}\n\n\t\
+    const VkImageViewCreateInfo depth_buffer_view = {\n\t\t.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,\n\
+    \t\t.image = vk_image_depth_buffer,\n\t\t.viewType = VK_IMAGE_VIEW_TYPE_2D,\n\t\
+    \t.format = vk_depth_buffer_format,\n\t\t.subresourceRange = {\n\t\t\t.aspectMask\
+    \ = VK_IMAGE_ASPECT_DEPTH_BIT,\n\t\t\t.baseMipLevel = 0,\n\t\t\t.levelCount =\
+    \ 1,\n\t\t\t.baseArrayLayer = 0,\n\t\t\t.layerCount = 1,\n\t\t},\n\t};\n\n\tif\
+    \ (vkCreateImageView(context.device, &depth_buffer_view, nullptr,\n\t\t\t\t\t\t\
+    \  &vk_image_view_depth_buffer) != VK_SUCCESS) {\n\t\tstd::cerr << \"Failed to\
+    \ create Vulkan image view for depth buffer\\n\";\n\t\treturn false;\n\t}\n\n\t\
+    const uint32_t swapchain_images_count = uint32_t(vk_swapchain_images.size());\n\
+    \n\tVkImageView framebuffer_attachments[] = {\n\t\tVK_NULL_HANDLE,\n\t\tvk_image_view_depth_buffer,\n\
+    \t};\n\n\tconst VkFramebufferCreateInfo framebuffer = {\n\t\t.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,\n\
+    \t\t.renderPass = context.render_pass,\n\t\t.attachmentCount = sizeof(framebuffer_attachments)\
+    \ / sizeof(framebuffer_attachments[0]),\n\t\t.pAttachments = framebuffer_attachments,\n\
+    \t\t.width = context.swapchain_extent.width,\n\t\t.height = context.swapchain_extent.height,\n\
+    \t\t.layers = 1,\n\t};\n\n\tvk_framebuffers.resize(swapchain_images_count);\n\n\
+    \tfor (uint32_t i = 0; i < swapchain_images_count; ++i) {\n\t\tframebuffer_attachments[0]\
+    \ = vk_swapchain_image_views[i];\n\n\t\tif (vkCreateFramebuffer(context.device,\
+    \ &framebuffer, nullptr,\n\t\t\t\t\t\t\t\t&vk_framebuffers[i]) != VK_SUCCESS)\
+    \ {\n\t\t\tstd::cerr << \"Failed to create Vulkan framebuffer #\" << i << '\\\
+    n';\n\t\t\treturn false;\n\t\t}\n\t}\n\n\tvk_imgui_framebuffers.resize(swapchain_images_count);\n\
+    \n\tVkFramebufferCreateInfo imgui_framebuffer = {\n\t\t.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,\n\
+    \t\t.renderPass = vk_imgui_render_pass,\n\t\t.attachmentCount = 1,\n\t\t.width\
+    \ = context.swapchain_extent.width,\n\t\t.height = context.swapchain_extent.height,\n\
+    \t\t.layers = 1,\n\t};\n\n\tfor (uint32_t i = 0; i < swapchain_images_count; ++i)\
+    \ {\n\t\timgui_framebuffer.pAttachments = &vk_swapchain_image_views[i];\n\n\t\t\
+    if (vkCreateFramebuffer(context.device, &imgui_framebuffer, nullptr,\n\t\t\t\t\
+    \t\t\t\t&vk_imgui_framebuffers[i]) != VK_SUCCESS) {\n\t\t\tstd::cerr << \"Failed\
+    \ to create Vulkan framebuffer #\" << i << \" for ImGUI rendering\\n\";\n\t\t\t\
+    return false;\n\t\t}\n\t}\n\n\tvk_swapchain_resize_require = false;\n\n\treturn\
+    \ true;\n}\n\nSceneSettings current_settings;\n\nvoid update_uniform_buffer(uint32_t\
+    \ current_image) {\n\tCameraUBO ubo{};\n\n    ///< Матрица Вида\n    ubo.view\
+    \ = glm::lookAt(current_settings.camera_pos,\n                           current_settings.camera_target,\n\
+    \                           glm::vec3(0.0f, 0.0f, 1.0f));\n\n    ///< Матрица\
+    \ Проекции\n    float aspect_ratio = context.swapchain_extent.width / (float)context.swapchain_extent.height;\n\
+    \n    if (current_settings.is_perspective) {\n        ubo.proj = glm::perspective(glm::radians(current_settings.fov_degrees),\n\
+    \                                    aspect_ratio,\n                         \
+    \           0.1f, 100.0f);\n    } else {\n\n        float ortho_height = current_settings.ortho_size;\n\
+    \        float ortho_width = ortho_height * aspect_ratio;\n        ubo.proj =\
+    \ glm::ortho(-ortho_width, ortho_width,\n                              -ortho_height,\
+    \ ortho_height,\n                              0.1f, 100.0f);\n    }\n\n    ubo.proj[1][1]\
+    \ *= -1.0f;\n\n    // Копирование в буфер (твой старый код)\n    void* data;\n\
+    \tvkMapMemory(context.device, uniform_buffers_memory[current_image], 0, sizeof(ubo),\
+    \ 0, &data);\n    memcpy(data, &ubo, sizeof(ubo));\n\tvkUnmapMemory(context.device,\
+    \ uniform_buffers_memory[current_image]);\n}\n\n} // namespace\n\nContext context;\n\
+    \nbool initialize(GLFWwindow* const window) {\n\tvkb::InstanceBuilder ib;\n\n\t\
+    auto ibr = ib.require_api_version(VK_MAKE_VERSION(1, 1, 0))\n\t\t\t\t .request_validation_layers()\n\
+    \t\t\t\t .build();\n\n\tauto vkb_instance = ibr.value();\n\tvk_instance = vkb_instance.instance;\n\
+    \tvk_api_version = vkb_instance.api_version;\n\n\tif (glfwCreateWindowSurface(vk_instance,\
+    \ window, nullptr, &vk_surface) != VK_SUCCESS) {\n\t\tconst char *message = nullptr;\n\
+    \t\tglfwGetError(&message);\n\t\tstd::cerr << message << '\\n';\n\t\treturn false;\n\
+    \t}\n\n\tvkb::PhysicalDeviceSelector pds(vkb_instance, vk_surface);\n\n\tauto\
+    \ pds_result = pds.prefer_gpu_device_type(vkb::PreferredDeviceType::discrete)\n\
+    \t\t\t\t\t\t .require_present()\n\t\t\t\t\t\t .select();\n\tif (!pds_result) {\n\
+    \t\tstd::cerr << pds_result.error().message() << '\\n';\n\t\treturn false;\n\t\
+    }\n\n\tauto vkb_physical_device = pds_result.value();\n\n\tvk_depth_buffer_format\
+    \ = selectDepthFormat(vkb_physical_device.physical_device);\n\tif (vk_depth_buffer_format\
+    \ == VK_FORMAT_UNDEFINED) {\n\t\tstd::cerr << \"No supported depth/stencil attachment\
+    \ format found\\n\";\n\t\treturn false;\n\t}\n\n\tvkb::DeviceBuilder db(vkb_physical_device);\n\
+    \n\tauto db_result = db.build();\n\tif (!db_result) {\n\t\tstd::cerr << db_result.error().message()\
+    \ << '\\n';\n\t\treturn false;\n\t}\n\n\tauto vkb_device = db_result.value();\n\
+    \n\tcontext.physical_device = vkb_device.physical_device;\n\tcontext.device =\
+    \ vkb_device.device;\n\n\tif (auto result = vkb_device.get_queue(vkb::QueueType::graphics);\
+    \ result) {\n\t\tcontext.graphics_queue = result.value();\n\t} else {\n\t\tstd::cerr\
+    \ << result.error().message() << '\\n';\n\t\treturn false;\n\t}\n\n\tif (auto\
+    \ result = vkb_device.get_queue_index(vkb::QueueType::graphics); result) {\n\t\
+    \tcontext.graphics_queue_index = result.value();\n\t} else {\n\t\tstd::cerr <<\
+    \ result.error().message() << '\\n';\n\t\treturn false;\n\t}\n\n\tconst VmaAllocatorCreateInfo\
+    \ allocator = {\n\t\t.physicalDevice = context.physical_device,\n\t\t.device =\
+    \ context.device,\n\t\t.instance = vk_instance,\n\t\t.vulkanApiVersion = vk_api_version,\n\
+    \t};\n\n\tif (vmaCreateAllocator(&allocator, &context.allocator) != VK_SUCCESS)\
+    \ {\n\t\tstd::cerr << \"Failed to create Vulkan Memory Allocator\\n\";\n\t\treturn\
+    \ false;\n\t}\n\n\tvkb::SwapchainBuilder sb(vkb_device);\n\n\tauto sb_result =\
+    \ sb.use_default_format_selection()\n\t\t\t\t\t   .set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR)\n\
+    \t\t\t\t\t   .use_default_image_usage_flags()\n\t\t\t\t\t   .build();\n\tif (!sb_result)\
+    \ {\n\t\tstd::cerr << sb_result.error().message() << '\\n';\n\t\treturn false;\n\
+    \t}\n\n\tauto vkb_swapchain = sb_result.value();\n\n\tvk_swapchain = vkb_swapchain.swapchain;\n\
+    \tcontext.swapchain_format = vkb_swapchain.image_format;\n\tcontext.swapchain_extent\
+    \ = vkb_swapchain.extent;\n\tvk_swapchain_images = vkb_swapchain.get_images().value();\n\
+    \tvk_swapchain_image_views = vkb_swapchain.get_image_views().value();\n\tvk_swapchain_current_image\
+    \ = UINT32_MAX;\n\n\tconst uint32_t swapchain_images_count = uint32_t(vk_swapchain_images.size());\n\
+    \n\tconst VkImageCreateInfo depth_buffer = {\n\t\t.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,\n\
+    \t\t.imageType = VK_IMAGE_TYPE_2D,\n\t\t.format = vk_depth_buffer_format,\n\t\t\
+    .extent = { context.swapchain_extent.width, context.swapchain_extent.height, 1\
+    \ },\n\t\t.mipLevels = 1,\n\t\t.arrayLayers = 1,\n\t\t.samples = VK_SAMPLE_COUNT_1_BIT,\n\
+    \t\t.tiling = VK_IMAGE_TILING_OPTIMAL,\n\t\t.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,\n\
+    \t\t.sharingMode = VK_SHARING_MODE_EXCLUSIVE,\n\t\t.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,\n\
+    \t};\n\n\tconst VmaAllocationCreateInfo depth_buffer_allocation = {\n\t\t.usage\
+    \ = VMA_MEMORY_USAGE_AUTO,\n\t};\n\n\tif (vmaCreateImage(context.allocator, &depth_buffer,\
+    \ &depth_buffer_allocation,\n\t\t\t\t\t   &vk_image_depth_buffer, &vma_allocation_depth_buffer,\n\
+    \t\t\t\t\t   nullptr) != VK_SUCCESS) {\n\t\tstd::cerr << \"Failed to allocate\
+    \ and create Vulkan image for depth buffer\\n\";\n\t\treturn false;\n\t}\n\n\t\
+    const VkImageViewCreateInfo depth_buffer_view = {\n\t\t.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,\n\
+    \t\t.image = vk_image_depth_buffer,\n\t\t.viewType = VK_IMAGE_VIEW_TYPE_2D,\n\t\
+    \t.format = vk_depth_buffer_format,\n\t\t.subresourceRange = {\n\t\t\t.aspectMask\
+    \ = VK_IMAGE_ASPECT_DEPTH_BIT,\n\t\t\t.baseMipLevel = 0,\n\t\t\t.levelCount =\
+    \ 1,\n\t\t\t.baseArrayLayer = 0,\n\t\t\t.layerCount = 1,\n\t\t},\n\t};\n\n\tif\
+    \ (vkCreateImageView(context.device, &depth_buffer_view, nullptr,\n\t\t\t\t\t\t\
+    \  &vk_image_view_depth_buffer) != VK_SUCCESS) {\n\t\tstd::cerr << \"Failed to\
+    \ create Vulkan image view for depth buffer\\n\";\n\t\treturn false;\n\t}\n\n\t\
+    const VkAttachmentDescription render_pass_attachments[] = {\n\t\t{\n\t\t\t.format\
+    \ = context.swapchain_format,\n\t\t\t.samples = VK_SAMPLE_COUNT_1_BIT,\n\t\t\t\
+    .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,\n\t\t\t.storeOp = VK_ATTACHMENT_STORE_OP_STORE,\n\
+    \t\t\t.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,\n\t\t\t.stencilStoreOp\
+    \ = VK_ATTACHMENT_STORE_OP_DONT_CARE,\n\t\t\t.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,\n\
+    \t\t\t.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,\n\t\t},\n\t\t{\n\
+    \t\t\t.format = vk_depth_buffer_format,\n\t\t\t.samples = VK_SAMPLE_COUNT_1_BIT,\n\
+    \t\t\t.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,\n\t\t\t.storeOp = VK_ATTACHMENT_STORE_OP_STORE,\n\
+    \t\t\t.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,\n\t\t\t.stencilStoreOp\
+    \ = VK_ATTACHMENT_STORE_OP_DONT_CARE,\n\t\t\t.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,\n\
+    \t\t\t.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,\n\t\t},\n\
+    \t};\n\n\tconst VkAttachmentReference render_pass_color_attachment = {\n\t\t.attachment\
+    \ = 0,\n\t\t.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,\n\t};\n\n\tconst\
+    \ VkAttachmentReference render_pass_depth_attachment = {\n\t\t.attachment = 1,\n\
+    \t\t.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,\n\t};\n\n\tconst\
+    \ VkSubpassDescription render_pass_subpass = {\n\t\t.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,\n\
+    \t\t.colorAttachmentCount = 1,\n\t\t.pColorAttachments = &render_pass_color_attachment,\n\
+    \t\t.pDepthStencilAttachment = &render_pass_depth_attachment,\n\t};\n\n\tconst\
+    \ VkRenderPassCreateInfo render_pass = {\n\t\t.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,\n\
+    \t\t.attachmentCount = sizeof(render_pass_attachments) / sizeof(render_pass_attachments[0]),\n\
+    \t\t.pAttachments = render_pass_attachments,\n\t\t.subpassCount = 1,\n\t\t.pSubpasses\
+    \ = &render_pass_subpass,\n\t};\n\n\tif (vkCreateRenderPass(context.device, &render_pass,\
+    \ nullptr, &context.render_pass) != VK_SUCCESS) {\n\t\tstd::cerr << \"Failed to\
+    \ create Vulkan render pass\\n\";\n\t\treturn false;\n\t}\n\n\tVkImageView framebuffer_attachments[]\
+    \ = {\n\t\tVK_NULL_HANDLE,\n\t\tvk_image_view_depth_buffer\n\t};\n\n\tconst VkFramebufferCreateInfo\
+    \ framebuffer = {\n\t\t.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,\n\t\
+    \t.renderPass = context.render_pass,\n\t\t.attachmentCount = sizeof(framebuffer_attachments)\
+    \ / sizeof(framebuffer_attachments[0]),\n\t\t.pAttachments = framebuffer_attachments,\n\
+    \t\t.width = context.swapchain_extent.width,\n\t\t.height = context.swapchain_extent.height,\n\
+    \t\t.layers = 1,\n\t};\n\n\tvk_framebuffers.resize(swapchain_images_count);\n\n\
+    \tfor (uint32_t i = 0; i < swapchain_images_count; ++i) {\n\t\tframebuffer_attachments[0]\
+    \ = vk_swapchain_image_views[i];\n\n\t\tif (vkCreateFramebuffer(context.device,\
+    \ &framebuffer, nullptr,\n\t\t\t\t\t\t\t\t&vk_framebuffers[i]) != VK_SUCCESS)\
+    \ {\n\t\t\tstd::cerr << \"Failed to create Vulkan framebuffer #\" << i << '\\\
+    n';\n\t\t\treturn false;\n\t\t}\n\t}\n\n\tconst VkSemaphoreCreateInfo semaphore\
+    \ = { VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };\n\n\tconst VkFenceCreateInfo\
+    \ fence = {\n\t\t.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,\n\t\t.flags = VK_FENCE_CREATE_SIGNALED_BIT,\n\
+    \t};\n\n\tvk_semaphores_image_finished.resize(swapchain_images_count);\n\n\tfor\
+    \ (uint32_t i = 0; i < swapchain_images_count; ++i) {\n\t\tif (vkCreateSemaphore(context.device,\
+    \ &semaphore, nullptr,\n\t\t\t\t\t\t\t  &vk_semaphores_image_finished[i]) != VK_SUCCESS)\
+    \ {\n\t\t\tstd::cerr << \"Failed to create Vulkan semaphore #\" << i << \" for\
+    \ finished image\\n\";\n\t\t\treturn false;\n\t\t}\n\t}\n\n\tif (vkCreateSemaphore(context.device,\
+    \ &semaphore, NULL,\n\t\t\t\t\t\t  &vk_semaphore_image_available) != VK_SUCCESS)\
+    \ {\n\t\tstd::cerr << \"Failed to create Vulkan semaphore for available image\\\
+    n\";\n\t\treturn false;\n\t}\n\n\tif (vkCreateFence(context.device, &fence, nullptr,\
+    \ &vk_fence_frame_in_flight) != VK_SUCCESS) {\n\t\tstd::cerr << \"Failed to create\
+    \ Vulkan semaphore for image in flight\\n\";\n\t\treturn false;\n\t}\n\n\tconst\
+    \ VkCommandPoolCreateInfo command_pool = {\n\t\t.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,\n\
+    \t\t.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,\n\t\t.queueFamilyIndex\
+    \ = context.graphics_queue_index,\n\t};\n\n\tif (vkCreateCommandPool(context.device,\
+    \ &command_pool, nullptr, &vk_command_pool) != VK_SUCCESS) {\n\t\tstd::cerr <<\
+    \ \"Failed to create Vulkan command pool\\n\";\n\t\treturn false;\n\t}\n\n\tconst\
+    \ VkCommandBufferAllocateInfo command_buffers = {\n\t\t.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,\n\
+    \t\t.commandPool = vk_command_pool,\n\t\t.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,\n\
+    \t\t.commandBufferCount = 1,\n\t};\n\n    createUniformBuffers();\n\n    if (!createDescriptorSets())\
+    \ {\n        std::cerr << \"Failed to create descriptor sets\\n\";\n        return\
+    \ false;\n    }\n\n\tif (vkAllocateCommandBuffers(context.device, &command_buffers,\
+    \ &vk_command_buffer) != VK_SUCCESS) {\n\t\tstd::cerr << \"Failed to allocate\
+    \ Vulkan command buffer\\n\";\n\t\treturn false;\n\t}\n\n\tif (!initializeScene())\
+    \ {\n\t\tstd::cerr << \"Failed to initialize Scene Vulkan rendering backend\\\
+    n\";\n\t\treturn false;\n\t}\n\n\tif (!initializeImGUI()) {\n\t\tstd::cerr <<\
+    \ \"Failed to initialize ImGUI Vulkan rendering backend\\n\";\n\t\treturn false;\n\
+    \t}\n\n\treturn true;\n}\n\nvoid shutdown() {\n\tvkQueueWaitIdle(context.graphics_queue);\n\
+    \n\tImGui_ImplVulkan_Shutdown();\n\n\tvkDestroyCommandPool(context.device, vk_imgui_command_pool,\
+    \ nullptr);\n\tfor (size_t i = 0, n = vk_imgui_framebuffers.size(); i < n; ++i)\
+    \ {\n\t\tvkDestroyFramebuffer(context.device, vk_imgui_framebuffers[i], nullptr);\n\
+    \t}\n\tvkDestroyRenderPass(context.device, vk_imgui_render_pass, nullptr);\n\t\
+    vkDestroyDescriptorPool(context.device, vk_imgui_descriptor_pool, nullptr);\n\n\
+    \tvkDestroyCommandPool(context.device, vk_command_pool, nullptr);\n\n\tvkDestroyFence(context.device,\
+    \ vk_fence_frame_in_flight, nullptr);\n\tfor (size_t i = 0, n = vk_swapchain_images.size();\
+    \ i < n; ++i) {\n\t\tvkDestroySemaphore(context.device, vk_semaphores_image_finished[i],\
+    \ nullptr);\n\t}\n\tvkDestroySemaphore(context.device, vk_semaphore_image_available,\
+    \ nullptr);\n\n\tfor (size_t i = 0, n = vk_swapchain_images.size(); i < n; ++i)\
+    \ {\n\t\tvkDestroyFramebuffer(context.device, vk_framebuffers[i], nullptr);\n\t\
+    }\n\tvkDestroyRenderPass(context.device, context.render_pass, nullptr);\n\n\t\
+    vkDestroyImageView(context.device, vk_image_view_depth_buffer, nullptr);\n\tvmaDestroyImage(context.allocator,\
+    \ vk_image_depth_buffer, vma_allocation_depth_buffer);\n\n\tfor (size_t i = 0,\
+    \ n = vk_swapchain_images.size(); i < n; ++i) {\n\t\tvkDestroyImageView(context.device,\
+    \ vk_swapchain_image_views[i], nullptr);\n\t}\n\tvkDestroySwapchainKHR(context.device,\
+    \ vk_swapchain, nullptr);\n\n\tfor (size_t i = 0; i < vk_swapchain_images.size();\
+    \ i++) {\n\t\tvkDestroyBuffer(context.device, uniform_buffers[i], nullptr);\n\t\
+    \tvkFreeMemory(context.device, uniform_buffers_memory[i], nullptr);\n\t}\n\n\t\
+    vkDestroyDescriptorPool(context.device, vk_scene_descriptor_pool, nullptr);\n\t\
+    vkDestroyDescriptorSetLayout(context.device, vk_descriptor_set_layout, nullptr);\n\
+    \n\tvmaDestroyAllocator(context.allocator);\n\tvkDestroyDevice(context.device,\
+    \ nullptr);\n\n\tvkDestroySurfaceKHR(vk_instance, vk_surface, nullptr);\n\tvkDestroyInstance(vk_instance,\
+    \ nullptr);\n}\n\nvoid resize(uint32_t width, uint32_t height) {\n\tif (width\
+    \ == 0 || height == 0) {\n\t\treturn;\n\t}\n\n\tvk_swapchain_resize_width = width;\n\
+    \tvk_swapchain_resize_height = height;\n\n\tvk_swapchain_resize_require = true;\n\
+    }\n\nFrameData prepare() {\n\tvkWaitForFences(context.device, 1, &vk_fence_frame_in_flight,\
+    \ VK_TRUE, UINT64_MAX);\n\nretry_acquire:\n\tswitch (vkAcquireNextImageKHR(context.device,\
+    \ vk_swapchain, UINT64_MAX,\n\t\t\t\t\t\t\t\t  vk_semaphore_image_available, VK_NULL_HANDLE,\n\
+    \t\t\t\t\t\t\t\t  &vk_swapchain_current_image)) {\n\tcase VK_SUCCESS:\n\t\tbreak;\n\
+    \n\tcase VK_ERROR_OUT_OF_DATE_KHR:\n\t\trebuildSwapchain(vk_swapchain_resize_width,\
+    \ vk_swapchain_resize_height);\n\t\tgoto retry_acquire;\n\n\tcase VK_SUBOPTIMAL_KHR:\n\
+    \t\tstd::cerr << \"Swapchain is suboptimal for rendering!\\n\";\n\t\tbreak;\n\n\
+    \tdefault:\n\t\tstd::cerr << \"Failed to present Vulkan swapchain image\\n\";\n\
+    \t\treturn {};\n\t}\n\n\tvkResetFences(context.device, 1, &vk_fence_frame_in_flight);\n\
+    \n    update_uniform_buffer(vk_swapchain_current_image);\n\n\treturn {\n\t\t.framebuffer\
+    \ = vk_framebuffers[vk_swapchain_current_image],\n\t\t.command_buffer = vk_command_buffer,\n\
+    \t};\n}\n\nvoid update_scene_settings(const SceneSettings& new_settings) {\n\t\
+    current_settings = new_settings;\n}\n\nvoid submit_and_present(const scene::Scene&\
+    \ scene, scene::MeshRegistry& mesh_registry) {\n\tdrawScene(scene, mesh_registry);\n\
+    \tdrawImGUI();\n\n\tconst VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;\n\
+    \tconst VkCommandBuffer command_buffers[] = {\n\t\tvk_command_buffer,\n\t\tvk_imgui_command_buffer,\n\
+    \t};\n\n\tconst VkSubmitInfo submit = {\n\t\t.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,\n\
+    \t\t.waitSemaphoreCount = 1,\n\t\t.pWaitSemaphores = &vk_semaphore_image_available,\n\
+    \t\t.pWaitDstStageMask = &stage,\n\t\t.commandBufferCount = sizeof(command_buffers)\
+    \ / sizeof(command_buffers[0]),\n\t\t.pCommandBuffers = command_buffers,\n\t\t\
+    .signalSemaphoreCount = 1,\n\t\t.pSignalSemaphores = &vk_semaphores_image_finished[vk_swapchain_current_image],\n\
+    \t};\n\n\tvkQueueSubmit(context.graphics_queue, 1, &submit, vk_fence_frame_in_flight);\n\
+    \n\tconst VkPresentInfoKHR present = {\n\t\t.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,\n\
+    \t\t.waitSemaphoreCount = 1,\n\t\t.pWaitSemaphores = &vk_semaphores_image_finished[vk_swapchain_current_image],\n\
+    \t\t.swapchainCount = 1,\n\t\t.pSwapchains = &vk_swapchain,\n\t\t.pImageIndices\
+    \ = &vk_swapchain_current_image,\n\t};\n\n\tVkResult result = vkQueuePresentKHR(context.graphics_queue,\
+    \ &present);\n\tif (result == VK_ERROR_OUT_OF_DATE_KHR ||\n\t    result == VK_SUBOPTIMAL_KHR\
+    \ ||\n\t    vk_swapchain_resize_require) {\n\t\trebuildSwapchain(vk_swapchain_resize_width,\
+    \ vk_swapchain_resize_height);\n\t} else if (result != VK_SUCCESS) {\n\t\tstd::cerr\
+    \ << \"Failed to present Vulkan swapchain image\\n\";\n\t}\n}\n\n} // namespace\
+    \ graphics::internal\n"
+- name: source/graphics_internal.hpp
+  content: "#pragma once\n\n#include <cstdint>\n\n#include <vulkan/vulkan_core.h>\n\
+    \n#include <vk_mem_alloc.h>\n\n#define GLM_FORCE_RADIANS\n#define GLM_FORCE_DEPTH_ZERO_TO_ONE\n\
+    #include <glm/glm.hpp>\n\n#include \"source/scene/mesh_registry.hpp\"\n#include\
+    \ \"source/scene/scene.hpp\"\n\nstruct GLFWwindow;\n\nnamespace graphics::internal\
+    \ {\n\nstruct Context {\n\tVkPhysicalDevice physical_device;\n\tVkDevice device;\n\
+    \n\tVmaAllocator allocator;\n\n\tVkQueue graphics_queue;\n\tuint32_t graphics_queue_index;\n\
+    \n\tVkFormat swapchain_format;\n\tVkExtent2D swapchain_extent;\n\n\tVkRenderPass\
+    \ render_pass;\n};\n\nstruct FrameData {\n\tVkFramebuffer framebuffer;\n\tVkCommandBuffer\
+    \ command_buffer;\n};\n\nstruct SceneSettings {\n    glm::vec3 camera_pos = {2.0f,\
+    \ 2.0f, 2.0f};\n    glm::vec3 camera_target = {0.0f, 0.0f, 0.0f};\n\n    bool\
+    \ is_perspective = true; // true = Перспектива, false = Ортогональная\n    float\
+    \ fov_degrees = 45.0f; // Угол обзора для перспективы\n    float ortho_size =\
+    \ 3.0f; // Размер видимой области для ортогональной проекции\n};\n\nextern Context\
+    \ context;\n\nbool initialize(GLFWwindow* const window);\nvoid shutdown();\n\n\
+    void resize(uint32_t width, uint32_t height);\n\nvoid update_scene_settings(const\
+    \ SceneSettings& new_settings);\n\nFrameData prepare();\nvoid submit_and_present(const\
+    \ scene::Scene& scene, scene::MeshRegistry& mesh_registry);\n\n} // namespace\
+    \ graphics::internal"
+- name: source/application.hpp
+  content: |-
+    #pragma once
+    #include "source/graphics_internal.hpp"
+
+    #include "source/scene/scene.hpp"
+    #include "source/scene/mesh_registry.hpp"
+
+    namespace application {
+
+    bool initialize();
+    void shutdown();
+
+    void update(double time);
+    void render(const graphics::internal::FrameData& fd);
+
+    graphics::scene::Scene &get_scene() noexcept;
+    graphics::scene::MeshRegistry &get_mesh_registry() noexcept;
+
+    } // namespace application
+- name: source/graphics/gpu_mesh.hpp
+  content: "#pragma once\n\n#include <vulkan/vulkan.h>\n#include <vk_mem_alloc.h>\n\
+    \n#include \"source/scene/mesh.hpp\"\n\nnamespace graphics{\n\nstruct GpuMesh{\n\
+    \tVkBuffer vertex_buffer = nullptr;\n\tVmaAllocation vertex_allocation = nullptr;\n\
+    \n\tVkBuffer index_buffer = nullptr;\n\tVmaAllocation index_allocation = nullptr;\n\
+    \n\tuint32_t index_count = 0u;\n\tVkIndexType index_type = VK_INDEX_TYPE_UINT32;\n\
+    };\n\nGpuMesh createGpuMesh(VmaAllocator allocator, const scene::Mesh& mesh);\n\
+    \nvoid destroyGpuMesh(VmaAllocator allocator, GpuMesh& gpu_mesh);\n\n}"
+- name: source/graphics/gpu_mesh.cpp
+  content: "#include <cstring>\n#include \"source/graphics/gpu_mesh.hpp\"\n\ngraphics::GpuMesh\n\
+    graphics::createGpuMesh(VmaAllocator allocator, const scene::Mesh &mesh)\n{\n\t\
+    GpuMesh gpu_mesh;\n\n\tconst VkDeviceSize vertex_size = sizeof(common::Vertex)\
+    \ * mesh.vertices.size();\n\tconst VkDeviceSize index_size = sizeof(uint32_t)\
+    \ * mesh.indices.size();\n\n\tVkBufferCreateInfo vertexBufferInfo{};\n\tvertexBufferInfo.sType\
+    \ = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;\n\tvertexBufferInfo.size = vertex_size;\n\
+    \tvertexBufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;\n\tvertexBufferInfo.sharingMode\
+    \ = VK_SHARING_MODE_EXCLUSIVE;\n\n\tVmaAllocationCreateInfo vertexAllocInfo{};\n\
+    \tvertexAllocInfo.usage = VMA_MEMORY_USAGE_AUTO;\n\tvertexAllocInfo.flags =\n\t\
+    \tVMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;\n\n\tvmaCreateBuffer(\n\
+    \t\tallocator,\n\t\t&vertexBufferInfo,\n\t\t&vertexAllocInfo,\n\t\t&gpu_mesh.vertex_buffer,\n\
+    \t\t&gpu_mesh.vertex_allocation,\n\t\tnullptr\n\t);\n\n\tvoid* vertexData = nullptr;\n\
+    \tvmaMapMemory(allocator, gpu_mesh.vertex_allocation, &vertexData);\n\tmemcpy(vertexData,\
+    \ mesh.vertices.data(), vertex_size);\n\tvmaUnmapMemory(allocator, gpu_mesh.vertex_allocation);\n\
+    \n\tVkBufferCreateInfo indexBufferInfo{};\n\tindexBufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;\n\
+    \tindexBufferInfo.size = index_size;\n\tindexBufferInfo.usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT;\n\
+    \tindexBufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;\n\n\tVmaAllocationCreateInfo\
+    \ indexAllocInfo{};\n\tindexAllocInfo.usage = VMA_MEMORY_USAGE_AUTO;\n\tindexAllocInfo.flags\
+    \ = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;\n\n\tvmaCreateBuffer(\n\
+    \t\tallocator,\n\t\t&indexBufferInfo,\n\t\t&indexAllocInfo,\n\t\t&gpu_mesh.index_buffer,\n\
+    \t\t&gpu_mesh.index_allocation,\n\t\tnullptr\n\t);\n\n\tvoid* indexData = nullptr;\n\
+    \tvmaMapMemory(allocator, gpu_mesh.index_allocation, &indexData);\n\tmemcpy(indexData,\
+    \ mesh.indices.data(), index_size);\n\tvmaUnmapMemory(allocator, gpu_mesh.index_allocation);\n\
+    \n\tgpu_mesh.index_count = static_cast<uint32_t>(mesh.indices.size());\n\tgpu_mesh.index_type\
+    \ = VK_INDEX_TYPE_UINT32;\n\n\treturn gpu_mesh;\n}\n\nvoid graphics::destroyGpuMesh(VmaAllocator\
+    \ allocator, GpuMesh &gpu_mesh)\n{\n\tif (gpu_mesh.index_buffer != nullptr)\n\t\
+    {\n\t\tvmaDestroyBuffer(\n\t\t\tallocator,\n\t\t\tgpu_mesh.index_buffer,\n\t\t\
+    \tgpu_mesh.index_allocation\n\t\t);\n\n\t\tgpu_mesh.index_buffer = nullptr;\n\t\
+    \tgpu_mesh.index_allocation = nullptr;\n\t}\n\n\tif (gpu_mesh.vertex_buffer !=\
+    \ VK_NULL_HANDLE)\n\t{\n\t\tvmaDestroyBuffer(\n\t\t\tallocator,\n\t\t\tgpu_mesh.vertex_buffer,\n\
+    \t\t\tgpu_mesh.vertex_allocation\n\t\t);\n\n\t\tgpu_mesh.vertex_buffer = VK_NULL_HANDLE;\n\
+    \t\tgpu_mesh.vertex_allocation = VK_NULL_HANDLE;\n\t}\n\n\tgpu_mesh.index_count\
+    \ = 0;\n}\n"
+- name: source/scene/mesh.hpp
+  content: "#pragma once\n#include <cstdint>\n#include <vector>\n\n#include \"source/common/vertex.hpp\"\
+    \n\nnamespace graphics::scene{\n\nenum class MeshType{\n\tPYRAMID,\n\tCUBE\n};\n\
+    \nstruct Mesh{\n\tstd::vector<common::Vertex> vertices;\n\tstd::vector<uint32_t>\
+    \ indices;\n};\n\nMesh createPyramid() noexcept;\nMesh createCube() noexcept;\n\
+    \nMesh createMesh(MeshType type) noexcept;\n\n}"
+- name: source/scene/mesh_registry.cpp
+  content: "#include \"source/scene/mesh_registry.hpp\"\n\ngraphics::GpuMesh &\ngraphics::scene::MeshRegistry::get(VmaAllocator\
+    \ allocator, MeshType type)\n{\n\tauto it = _meshes.find(type);\n\tif(it != _meshes.end())\n\
+    \t{\n\t\treturn it->second;\n\t}\n\n\t_meshes[type] = createGpuMesh(allocator,\
+    \ createMesh(type));\n\treturn _meshes[type];\n}\n\nvoid\ngraphics::scene::MeshRegistry::destroyAll(VmaAllocator\
+    \ allocator)\n{\n\tfor(auto it = _meshes.begin(); it != _meshes.end(); ++it)\n\
+    \t{\n\t\tgraphics::destroyGpuMesh(allocator, it->second);\n\t}\n}\n"
+- name: source/scene/scene.hpp
+  content: "#pragma once\n#include <string>\n\n#define GLM_FORCE_RADIANS\n#define\
+    \ GLM_FORCE_DEPTH_ZERO_TO_ONE\n#include <glm/glm.hpp>\n\n#include \"source/scene/mesh.hpp\"\
+    \n\nnamespace graphics::scene{\n\nstruct SceneObject{\n\tuint32_t id{0u};\n\t\
+    std::string name;\n\tMeshType mesh_type{MeshType::PYRAMID};\n\n\tglm::vec3 position\
+    \ = glm::vec3(0.0f);\n\tglm::vec3 rotation = glm::vec3(0.0f);\n\tglm::vec3 scale\
+    \ = glm::vec3(1.0f);\n\n\tbool visible = true;\n\n\tglm::mat4 getModelMatrix()\
+    \ const;\n};\n\nclass Scene{\npublic:\n\tSceneObject &addObject(MeshType type);\n\
+    \tvoid removeObject(uint32_t id);\n\n\tstd::vector<SceneObject> &objects();\n\t\
+    const std::vector<SceneObject> objects() const;\n\nprivate:\n\tstd::vector<SceneObject>\
+    \ _objects;\n\tuint32_t _nextId = 1;\n};\n\n}"
+- name: source/scene/scene.cpp
+  content: "#include <glm/gtc/matrix_transform.hpp>\n\n#include \"source/scene/scene.hpp\"\
+    \n\nglm::mat4\ngraphics::scene::SceneObject::getModelMatrix() const\n{\n\tglm::mat4\
+    \ model(1.0f);\n\n\tmodel = glm::translate(model, position);\n\n\tmodel = glm::rotate(model,\
+    \ rotation.z, glm::vec3(0.0f, 0.0f, 1.0f));\n\tmodel = glm::rotate(model, rotation.y,\
+    \ glm::vec3(0.0f, 1.0f, 0.0f));\n\tmodel = glm::rotate(model, rotation.x, glm::vec3(1.0f,\
+    \ 0.0f, 0.0f));\n\n\tmodel = glm::scale(model, scale);\n\n\treturn model;\n}\n\
+    \ngraphics::scene::SceneObject &\ngraphics::scene::Scene::addObject(MeshType type)\n\
+    {\n\tSceneObject obj;\n\tobj.id = _nextId++;\n\tobj.mesh_type = type;\n\tobj.name\
+    \ = std::string(std::to_string(obj.id));\n\n\t_objects.push_back(std::move(obj));\n\
+    \treturn _objects.back();\n}\n\nvoid\ngraphics::scene::Scene::removeObject(uint32_t\
+    \ id)\n{\n\tauto it = std::ranges::find_if(_objects, [&](const SceneObject &obj){\n\
+    \t\treturn obj.id == id;\n\t});\n\n\tif(it != _objects.end())\n\t{\n\t\t_objects.erase(it);\n\
+    \t}\n}\n\nconst std::vector<graphics::scene::SceneObject>\ngraphics::scene::Scene::objects()\
+    \ const\n{\n\treturn _objects;\n}\n\nstd::vector<graphics::scene::SceneObject>\
+    \ &\ngraphics::scene::Scene::objects()\n{\n\treturn _objects;\n}\n"
+- name: source/scene/mesh.cpp
+  content: "#include \"source/scene/mesh.hpp\"\n\nusing namespace graphics::scene;\n\
+    \nMesh\ngraphics::scene::createPyramid() noexcept\n{\n\treturn Mesh{\n\t\t.vertices\
+    \ = {\n\t\t\t{{ 0.0f,  0.8f,  0.0f}, {1.0f, 1.0f, 1.0f}}, // 0: Вершина пирамиды\
+    \ (Белая)\n\t\t\t{{-0.5f, -0.5f,  0.5f}, {1.0f, 0.0f, 0.0f}}, // 1: Передний левый\
+    \ угол (Красный)\n\t\t\t{{ 0.5f, -0.5f,  0.5f}, {0.0f, 1.0f, 0.0f}}, // 2: Передний\
+    \ правый угол (Зеленый)\n\t\t\t{{ 0.5f, -0.5f, -0.5f}, {0.0f, 0.0f, 1.0f}}, //\
+    \ 3: Задний правый угол (Синий)\n\t\t\t{{-0.5f, -0.5f, -0.5f}, {1.0f, 1.0f, 0.0f}}\
+    \  // 4: Задний левый угол (Желтый)\n\t\t},\n\t\t.indices = {\n\t\t\t0, 1, 2,\
+    \  // Передняя грань\n\t\t\t0, 2, 3,  // Правая грань\n\t\t\t0, 3, 4,  // Задняя\
+    \ грань\n\t\t\t0, 4, 1,  // Левая грань\n\t\t\t1, 4, 3,  // Первая половина основания\n\
+    \t\t\t1, 3, 2   // Вторая половина основания\n\t\t}\n\t};\n}\n\nMesh graphics::scene::createCube()\
+    \ noexcept\n{\n\treturn Mesh{\n\t\t.vertices = {\n\t\t\t// Нижняя грань (Y = -0.5)\n\
+    \t\t\t{{-0.5f, -0.5f, -0.5f}, {1.0f, 1.0f, 1.0f}}, // 0: Нижний задний левый\n\
+    \t\t\t{{ 0.5f, -0.5f, -0.5f}, {1.0f, 0.0f, 0.0f}}, // 1: Нижний задний правый\n\
+    \t\t\t{{ 0.5f, -0.5f,  0.5f}, {0.0f, 1.0f, 0.0f}}, // 2: Нижний передний правый\n\
+    \t\t\t{{-0.5f, -0.5f,  0.5f}, {1.0f, 1.0f, 0.0f}}, // 3: Нижний передний левый\n\
+    \n\t\t\t// Верхняя грань (Y = 0.5)\n\t\t\t{{-0.5f,  0.5f, -0.5f}, {0.0f, 0.0f,\
+    \ 1.0f}}, // 4: Верхний задний левый\n\t\t\t{{ 0.5f,  0.5f, -0.5f}, {1.0f, 0.0f,\
+    \ 1.0f}}, // 5: Верхний задний правый\n\t\t\t{{ 0.5f,  0.5f,  0.5f}, {0.0f, 1.0f,\
+    \ 1.0f}}, // 6: Верхний передний правый\n\t\t\t{{-0.5f,  0.5f,  0.5f}, {1.0f,\
+    \ 1.0f, 1.0f}}  // 7: Верхний передний левый\n\t\t},\n\t\t.indices = {\n\t\t\t\
+    // Передняя грань (Z = 0.5)\n\t\t\t3, 6, 2,\n\t\t\t3, 7, 6,\n\n\t\t\t// Задняя\
+    \ грань (Z = -0.5)\n\t\t\t0, 5, 1,\n\t\t\t0, 4, 5,\n\n\t\t\t// Правая грань (X\
+    \ = 0.5)\n\t\t\t1, 6, 2,\n\t\t\t1, 5, 6,\n\n\t\t\t// Левая грань (X = -0.5)\n\t\
+    \t\t3, 4, 0,\n\t\t\t3, 7, 4,\n\n\t\t\t// Верхняя грань (Y = 0.5)\n\t\t\t4, 6,\
+    \ 5,\n\t\t\t4, 7, 6,\n\n\t\t\t// Нижняя грань (Y = -0.5)\n\t\t\t0, 2, 3,\n\t\t\
+    \t0, 1, 2\n\t\t}\n\t};\n}\n\nMesh\ngraphics::scene::createMesh(MeshType type)\
+    \ noexcept\n{\n\tif(type == MeshType::CUBE)\n\t{\n\t\treturn createCube();\n\t\
+    }\n\tif(type == MeshType::PYRAMID)\n\t{\n\t\treturn createPyramid();\n\t}\n\n\t\
+    return Mesh();\n}\n"
+- name: source/scene/mesh_registry.hpp
+  content: "#pragma once\n#include <unordered_map>\n\n#include \"source/scene/mesh.hpp\"\
+    \n#include \"source/graphics/gpu_mesh.hpp\"\n\nnamespace graphics::scene{\n\n\
+    class MeshRegistry{\npublic:\n\tGpuMesh &get(VmaAllocator allocator, MeshType\
+    \ type);\n\tvoid destroyAll(VmaAllocator allocator);\n\nprivate:\n\tstd::unordered_map<MeshType,\
+    \ GpuMesh> _meshes;\n};\n\n}"
+- name: source/common/vertex.hpp
+  content: |
+    #pragma once
+
+    namespace graphics::common{
+        struct Vertex {
+            float pos[3];
+            float color[3];
+        };
+    }
