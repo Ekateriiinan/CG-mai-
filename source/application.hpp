@@ -4,9 +4,11 @@
 #include "source/scene/scene.hpp"
 #include "source/scene/mesh_registry.hpp"
 
+struct GLFWwindow;
+
 namespace application {
 
-bool initialize();
+bool initialize(GLFWwindow* window);
 void shutdown();
 
 void update(double time);

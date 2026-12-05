@@ -9,7 +9,7 @@ graphics::scene::MeshRegistry::get(VmaAllocator allocator, MeshType type)
 		return it->second;
 	}
 
-	_meshes[type] = createGpuMesh(allocator, createMesh(type));
+	_meshes[type] = createGpuMesh(allocator, create_mesh(type));
 	return _meshes[type];
 }
 

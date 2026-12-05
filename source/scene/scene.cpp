@@ -3,7 +3,7 @@
 #include "source/scene/scene.hpp"
 
 glm::mat4
-graphics::scene::SceneObject::getModelMatrix() const
+graphics::scene::SceneObject::get_model_matrix() const
 {
 	glm::mat4 model(1.0f);
 

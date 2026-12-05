@@ -37,13 +37,38 @@ struct FrameData {
 	VkCommandBuffer command_buffer;
 };
 
-struct SceneSettings {
-    glm::vec3 camera_pos = {2.0f, 2.0f, 2.0f};
-    glm::vec3 camera_target = {0.0f, 0.0f, 0.0f};
+struct PointLight
+{
+	glm::vec3 position = {0.0f, 2.0f, 0.0f};
+	float intensity = 1.0f;
+	glm::vec3 color = {1.0f, 1.0f, 1.0f};
+	float radius = 5.0f;
+};
 
-    bool is_perspective = true; // true = Перспектива, false = Ортогональная
-    float fov_degrees = 45.0f; // Угол обзора для перспективы
-    float ortho_size = 3.0f; // Размер видимой области для ортогональной проекции
+
+struct SceneSettings {
+	// Камера (было)
+	glm::vec3 camera_pos    = {2.0f, 2.0f, 2.0f};
+	glm::vec3 camera_target = {0.0f, 0.0f, 0.0f};
+	bool is_perspective     = true;
+	float fov_degrees       = 45.0f;
+	float ortho_size        = 3.0f;
+
+		   // Направленный свет (новое)
+		   // Направление, КУДА светит (как луч солнца). В шейдере инвертируется.
+	glm::vec3 light_dir       = {-0.5f, -0.3f, -1.0f};
+	glm::vec3 light_color     = {1.0f, 1.0f, 1.0f};
+	float light_intensity     = 1.0f;
+
+		   // Материал (новое)
+	glm::vec3 albedo          = {0.8f, 0.8f, 0.8f};
+	glm::vec3 spec_color      = {1.0f, 1.0f, 1.0f};
+	float shininess           = 32.0f;
+
+		   // Ambient (новое)
+	glm::vec3 ambient         = {0.1f, 0.1f, 0.1f};
+
+	std::vector<PointLight> point_lights;
 };
 
 extern Context context;

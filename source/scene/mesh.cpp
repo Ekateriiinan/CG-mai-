@@ -1,17 +1,20 @@
+#include <glm/glm.hpp>
+#include <glm/geometric.hpp>
+
 #include "source/scene/mesh.hpp"
 
 using namespace graphics::scene;
 
 Mesh
-graphics::scene::createPyramid() noexcept
+graphics::scene::create_pyramid() noexcept
 {
 	return Mesh{
 		.vertices = {
-			{{ 0.0f,  0.8f,  0.0f}, {1.0f, 1.0f, 1.0f}}, // 0: Вершина (белая)
-			{{-0.5f, -0.5f,  0.5f}, {1.0f, 0.0f, 0.0f}}, // 1: Передний левый
-			{{ 0.5f, -0.5f,  0.5f}, {0.0f, 1.0f, 0.0f}}, // 2: Передний правый
-			{{ 0.5f, -0.5f, -0.5f}, {0.0f, 0.0f, 1.0f}}, // 3: Задний правый
-			{{-0.5f, -0.5f, -0.5f}, {1.0f, 1.0f, 0.0f}}  // 4: Задний левый
+			{{ 0.0f,  0.8f,  0.0f}, {}, {1.0f, 1.0f, 1.0f}}, // 0: Вершина (белая)
+			{{-0.5f, -0.5f,  0.5f}, {}, {1.0f, 0.0f, 0.0f}}, // 1: Передний левый
+			{{ 0.5f, -0.5f,  0.5f}, {}, {0.0f, 1.0f, 0.0f}}, // 2: Передний правый
+			{{ 0.5f, -0.5f, -0.5f}, {}, {0.0f, 0.0f, 1.0f}}, // 3: Задний правый
+			{{-0.5f, -0.5f, -0.5f}, {}, {1.0f, 1.0f, 0.0f}}  // 4: Задний левый
 		},
 		.indices = {
 			0, 2, 1,  // Передняя грань
@@ -25,20 +28,20 @@ graphics::scene::createPyramid() noexcept
 }
 
 Mesh
-graphics::scene::createCube() noexcept
+graphics::scene::create_cube() noexcept
 {
 	return Mesh{
 		.vertices = {
 			// Нижняя грань (Y = -0.5)
-			{{-0.5f, -0.5f, -0.5f}, {1.0f, 1.0f, 1.0f}}, // 0
-			{{ 0.5f, -0.5f, -0.5f}, {1.0f, 0.0f, 0.0f}}, // 1
-			{{ 0.5f, -0.5f,  0.5f}, {0.0f, 1.0f, 0.0f}}, // 2
-			{{-0.5f, -0.5f,  0.5f}, {1.0f, 1.0f, 0.0f}}, // 3
+			{{-0.5f, -0.5f, -0.5f}, {}, {1.0f, 1.0f, 1.0f}}, // 0
+			{{ 0.5f, -0.5f, -0.5f}, {}, {1.0f, 0.0f, 0.0f}}, // 1
+			{{ 0.5f, -0.5f,  0.5f}, {}, {0.0f, 1.0f, 0.0f}}, // 2
+			{{-0.5f, -0.5f,  0.5f}, {}, {1.0f, 1.0f, 0.0f}}, // 3
 			// Верхняя грань (Y = 0.5)
-			{{-0.5f,  0.5f, -0.5f}, {0.0f, 0.0f, 1.0f}}, // 4
-			{{ 0.5f,  0.5f, -0.5f}, {1.0f, 0.0f, 1.0f}}, // 5
-			{{ 0.5f,  0.5f,  0.5f}, {0.0f, 1.0f, 1.0f}}, // 6
-			{{-0.5f,  0.5f,  0.5f}, {1.0f, 1.0f, 1.0f}}  // 7
+			{{-0.5f,  0.5f, -0.5f}, {}, {0.0f, 0.0f, 1.0f}}, // 4
+			{{ 0.5f,  0.5f, -0.5f}, {}, {1.0f, 0.0f, 1.0f}}, // 5
+			{{ 0.5f,  0.5f,  0.5f}, {}, {0.0f, 1.0f, 1.0f}}, // 6
+			{{-0.5f,  0.5f,  0.5f}, {}, {1.0f, 1.0f, 1.0f}}  // 7
 		},
 		.indices = {
 			// Передняя грань (Z = +0.5)
@@ -63,17 +66,61 @@ graphics::scene::createCube() noexcept
 	};
 }
 
-Mesh
-graphics::scene::createMesh(MeshType type) noexcept
+void
+graphics::scene::generate_flat_normals(Mesh &mesh) noexcept
 {
+	const auto &src_verts = mesh.vertices;
+	const auto &src_indices = mesh.indices;
+
+	std::vector<graphics::common::Vertex> new_vertices;
+	new_vertices.reserve(src_indices.size());
+	std::vector<uint32_t> new_indices;
+	new_indices.reserve(src_indices.size());
+
+	for(size_t i = 0; i < src_indices.size(); i+=3)
+	{
+		const graphics::common::Vertex &v0 = src_verts[src_indices[i]];
+		const graphics::common::Vertex &v1 = src_verts[src_indices[i+1]];
+		const graphics::common::Vertex &v2 = src_verts[src_indices[i+2]];
+
+		glm::vec3 p0{v0.pos[0], v0.pos[1], v0.pos[2]};
+		glm::vec3 p1{v1.pos[0], v1.pos[1], v1.pos[2]};
+		glm::vec3 p2{v2.pos[0], v2.pos[1], v2.pos[2]};
+
+		glm::vec3 normal = glm::normalize(glm::cross(p2-p0, p1 - p0));
+		uint32_t base = static_cast<uint32_t>(new_vertices.size());
+
+		for(const graphics::common::Vertex *src : {&v0, &v1, &v2})
+		{
+			graphics::common::Vertex out = *src;
+			out.normal[0] = normal.x;
+			out.normal[1] = normal.y;
+			out.normal[2] = normal.z;
+			new_vertices.push_back(out);
+		}
+
+		new_indices.push_back(base);
+		new_indices.push_back(base+1);
+		new_indices.push_back(base+2);
+	}
+
+	mesh.vertices = std::move(new_vertices);
+	mesh.indices = std::move(new_indices);
+}
+
+Mesh
+graphics::scene::create_mesh(MeshType type) noexcept
+{
+	Mesh mesh;
 	if(type == MeshType::CUBE)
 	{
-		return createCube();
+		mesh = create_cube();
 	}
 	if(type == MeshType::PYRAMID)
 	{
-		return createPyramid();
+		mesh = create_pyramid();
 	}
+	generate_flat_normals(mesh);
 
-	return Mesh();
+	return mesh;
 }

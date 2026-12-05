@@ -62,35 +62,54 @@ VkCommandBuffer vk_imgui_command_buffer;
 
 std::vector<VkFramebuffer> vk_scene_framebuffers;
 
-/*Для проекция*/
-std::vector<VkBuffer> uniform_buffers;
-std::vector<VkDeviceMemory> uniform_buffers_memory;
-std::vector<VkDescriptorSet> vk_descriptor_sets;
+/* Descriptor set 0 */
+std::vector<VkBuffer> scene_uniform_buffers;
+std::vector<VkDeviceMemory> scene_uniform_buffers_memory;
+std::vector<VkDescriptorSet> scene_descriptor_sets;
+VkDescriptorSetLayout scene_descriptor_set_layout = VK_NULL_HANDLE;
+VkDescriptorPool scene_descriptor_pool = VK_NULL_HANDLE;
 
-VkDescriptorSetLayout vk_descriptor_set_layout = VK_NULL_HANDLE;
-VkDescriptorPool vk_scene_descriptor_pool = VK_NULL_HANDLE;
+/* Descriptor set 1 */
+std::vector<VkBuffer> model_uniform_buffers;
+std::vector<VkDeviceMemory> model_uniform_buffers_memory;
+std::vector<VkDescriptorSet> model_descriptor_sets;
+VkDescriptorSetLayout model_descriptor_set_layout = VK_NULL_HANDLE;
+VkDescriptorPool model_descriptor_pool = VK_NULL_HANDLE;
 
 // Для Pipeline-а отрисовки
 VkPipelineLayout vk_pipeline_layout = VK_NULL_HANDLE;
 VkPipeline vk_graphics_pipeline = VK_NULL_HANDLE;
 
-struct CameraUBO{
-	glm::mat4 view;  // Матрица вида (где стоит камера)
-	glm::mat4 proj;  // Матрица проекции (наша "линза")
+///< Источники света
+std::vector<VkBuffer> point_light_buffers;
+std::vector<VkDeviceMemory> point_light_buffers_memory;
+
+struct SceneUBO{
+	glm::mat4 view;
+	glm::mat4 proj;
+	glm::vec4 camera_pos;
+	glm::vec4 light_dir;
+	glm::vec4 light_color;
+	glm::vec4 ambient;        // 16 bytes, offset 208
+	glm::vec4 light_counts;
 };
 
-struct ObjectPushConstants
-{
+struct ModelUBO{
 	glm::mat4 model;
+	glm::vec4 albedo;
+	glm::vec4 spec_color;
 };
 
-uint32_t findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties) {
-    VkPhysicalDeviceMemoryProperties memProperties;
-    vkGetPhysicalDeviceMemoryProperties(context.physical_device, &memProperties);
+constexpr uint32_t MAX_POINT_LIGHTS = 64;
+constexpr uint32_t MAX_MODEL_SLOTS=16;
 
-    for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++) {
-        if ((typeFilter & (1 << i)) &&
-            (memProperties.memoryTypes[i].propertyFlags & properties) == properties) {
+uint32_t find_memory_type(uint32_t type_filter, VkMemoryPropertyFlags properties) {
+	VkPhysicalDeviceMemoryProperties mem_properties;
+	vkGetPhysicalDeviceMemoryProperties(context.physical_device, &mem_properties);
+
+	for (uint32_t i = 0; i < mem_properties.memoryTypeCount; i++) {
+		if ((type_filter & (1 << i)) &&
+			(mem_properties.memoryTypes[i].propertyFlags & properties) == properties) {
             return i;
         }
     }
@@ -98,119 +117,206 @@ uint32_t findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties) {
     throw std::runtime_error("Failed to find suitable memory type!");
 }
 
-///< TODO переписать Vertex и Index
-void createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer& buffer, VkDeviceMemory& bufferMemory) {
-    VkBufferCreateInfo bufferInfo{};
-    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    bufferInfo.size = size;
-    bufferInfo.usage = usage;
-    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+void create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer& buffer, VkDeviceMemory& buffer_memory) {
+	VkBufferCreateInfo buffer_info{};
+	buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+	buffer_info.size = size;
+	buffer_info.usage = usage;
+	buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
-    if (vkCreateBuffer(context.device, &bufferInfo, nullptr, &buffer) != VK_SUCCESS) {
+	if (vkCreateBuffer(context.device, &buffer_info, nullptr, &buffer) != VK_SUCCESS) {
         throw std::runtime_error("failed to create buffer!");
     }
 
-    VkMemoryRequirements memRequirements;
-    vkGetBufferMemoryRequirements(context.device, buffer, &memRequirements);
+	VkMemoryRequirements mem_requirements;
+	vkGetBufferMemoryRequirements(context.device, buffer, &mem_requirements);
 
-    VkMemoryAllocateInfo allocInfo{};
-    allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-    allocInfo.allocationSize = memRequirements.size;
-    allocInfo.memoryTypeIndex = findMemoryType(memRequirements.memoryTypeBits, properties);
+	VkMemoryAllocateInfo alloc_info{};
+	alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+	alloc_info.allocationSize = mem_requirements.size;
+	alloc_info.memoryTypeIndex = find_memory_type(mem_requirements.memoryTypeBits, properties);
 
-    if (vkAllocateMemory(context.device, &allocInfo, nullptr, &bufferMemory) != VK_SUCCESS) {
+	if (vkAllocateMemory(context.device, &alloc_info, nullptr, &buffer_memory) != VK_SUCCESS) {
         throw std::runtime_error("failed to allocate buffer memory!");
     }
 
-    vkBindBufferMemory(context.device, buffer, bufferMemory, 0);
+	vkBindBufferMemory(context.device, buffer, buffer_memory, 0);
 }
 
-void createUniformBuffers(){
-	VkDeviceSize bufferSize = sizeof(CameraUBO);
+void create_scene_resources()
+{
+	// --- Буферы (по одному на кадр swapchain) ---
+	VkDeviceSize buffer_size = sizeof(SceneUBO);
+	uint32_t image_count = static_cast<uint32_t>(vk_swapchain_images.size());
+	scene_uniform_buffers.resize(image_count);
+	scene_uniform_buffers_memory.resize(image_count);
+	for (uint32_t i = 0; i < image_count; i++) {
+		create_buffer(buffer_size,
+					 VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+					 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+					 scene_uniform_buffers[i],
+					 scene_uniform_buffers_memory[i]);
+	}
 
-    uniform_buffers.resize(vk_swapchain_images.size());
-    uniform_buffers_memory.resize(vk_swapchain_images.size());
+	VkDeviceSize ssbo_size = sizeof(PointLight) * MAX_POINT_LIGHTS;
+	point_light_buffers.resize(image_count);
+	point_light_buffers_memory.resize(image_count);
+	for (uint32_t i = 0; i < image_count; i++) {
+		create_buffer(ssbo_size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+					 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+					 point_light_buffers[i], point_light_buffers_memory[i]);
+	}
 
-    for (size_t i = 0; i < vk_swapchain_images.size(); i++) {
-        createBuffer(bufferSize,
-                     VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                     uniform_buffers[i],
-                     uniform_buffers_memory[i]);
-    }
+		   // --- Descriptor Set Layout ---
+	VkDescriptorSetLayoutBinding bindings[2];
+
+	bindings[0].binding = 0;
+	bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+	bindings[0].descriptorCount = 1;
+	bindings[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+
+	bindings[1].binding = 1;
+	bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+	bindings[1].descriptorCount = 1;
+	bindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+	VkDescriptorSetLayoutCreateInfo scene_layout_info{};
+	scene_layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+	scene_layout_info.bindingCount = 2;
+	scene_layout_info.pBindings = bindings;
+
+	vkCreateDescriptorSetLayout(context.device, &scene_layout_info, nullptr, &scene_descriptor_set_layout);
+
+	VkDescriptorPoolSize poolSizes[2];
+	poolSizes[0] = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, image_count};
+	poolSizes[1] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, image_count};
+
+	VkDescriptorPoolCreateInfo scene_pool_info{};
+	scene_pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+	scene_pool_info.poolSizeCount = 2;
+	scene_pool_info.pPoolSizes = poolSizes;
+	scene_pool_info.maxSets = image_count;
+
+	vkCreateDescriptorPool(context.device, &scene_pool_info, nullptr, &scene_descriptor_pool);
+
+	std::vector<VkDescriptorSetLayout> layouts(image_count, scene_descriptor_set_layout);
+	VkDescriptorSetAllocateInfo alloc_info{};
+	alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+	alloc_info.descriptorPool = scene_descriptor_pool;
+	alloc_info.descriptorSetCount = image_count;
+	alloc_info.pSetLayouts = layouts.data();
+
+	scene_descriptor_sets.resize(image_count);
+	vkAllocateDescriptorSets(context.device, &alloc_info, scene_descriptor_sets.data());
+
+	for (uint32_t i = 0; i < image_count; i++) {
+		VkDescriptorBufferInfo uboInfo{scene_uniform_buffers[i], 0, sizeof(SceneUBO)};
+		VkDescriptorBufferInfo ssboInfo{point_light_buffers[i], 0, ssbo_size};
+
+		VkWriteDescriptorSet descriptorWrites[2];
+
+		descriptorWrites[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		descriptorWrites[0].dstSet = scene_descriptor_sets[i];
+		descriptorWrites[0].dstBinding = 0;
+		descriptorWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		descriptorWrites[0].descriptorCount = 1;
+		descriptorWrites[0].pBufferInfo = &uboInfo;
+
+		descriptorWrites[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		descriptorWrites[1].dstSet = scene_descriptor_sets[i];
+		descriptorWrites[1].dstBinding = 1;
+		descriptorWrites[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		descriptorWrites[1].descriptorCount = 1;
+		descriptorWrites[1].pBufferInfo = &ssboInfo;
+
+		vkUpdateDescriptorSets(context.device, 2, descriptorWrites, 0, nullptr);
+	}
 }
 
-bool createDescriptorSets() {
-    // 1. Создаем Layout (шаблон того, что мы ожидаем в шейдере)
-    VkDescriptorSetLayoutBinding uboLayoutBinding{};
-    uboLayoutBinding.binding = 0; // Должно совпадать с layout(binding = 0) в шейдере
-    uboLayoutBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    uboLayoutBinding.descriptorCount = 1;
-    uboLayoutBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT; // Только вершинный шейдер
+void create_model_resources()
+{
+	// --- Буферы (по одному на слот) ---
+	VkDeviceSize buffer_size = sizeof(ModelUBO);
+	model_uniform_buffers.resize(MAX_MODEL_SLOTS);
+	model_uniform_buffers_memory.resize(MAX_MODEL_SLOTS);
+	for (uint32_t i = 0; i < MAX_MODEL_SLOTS; i++) {
+		create_buffer(buffer_size,
+					 VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+					 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+					 model_uniform_buffers[i],
+					 model_uniform_buffers_memory[i]);
+	}
 
-    VkDescriptorSetLayoutCreateInfo layoutInfo{};
-    layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layoutInfo.bindingCount = 1;
-    layoutInfo.pBindings = &uboLayoutBinding;
+		   // --- Descriptor Set Layout ---
+	VkDescriptorSetLayoutBinding model_binding{};
+	model_binding.binding = 0;
+	model_binding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+	model_binding.descriptorCount = 1;
+	model_binding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    if (vkCreateDescriptorSetLayout(context.device, &layoutInfo, nullptr, &vk_descriptor_set_layout) != VK_SUCCESS) {
-        std::cerr << "Failed to create descriptor set layout!\n";
-        return false;
-    }
+	VkDescriptorSetLayoutCreateInfo model_layout_info{};
+	model_layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+	model_layout_info.bindingCount = 1;
+	model_layout_info.pBindings = &model_binding;
 
-    // 2. Создаем Pool (откуда будем брать дескрипторы)
-    VkDescriptorPoolSize poolSize{};
-    poolSize.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    poolSize.descriptorCount = static_cast<uint32_t>(vk_swapchain_images.size());
+	if (vkCreateDescriptorSetLayout(context.device, &model_layout_info, nullptr,
+									&model_descriptor_set_layout) != VK_SUCCESS) {
+		std::cerr << "Failed to create model descriptor set layout!\n";
+		return;
+	}
 
-    VkDescriptorPoolCreateInfo poolInfo{};
-    poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    poolInfo.poolSizeCount = 1;
-    poolInfo.pPoolSizes = &poolSize;
-    poolInfo.maxSets = static_cast<uint32_t>(vk_swapchain_images.size());
+		   // --- Pool ---
+	VkDescriptorPoolSize model_pool_size{};
+	model_pool_size.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+	model_pool_size.descriptorCount = MAX_MODEL_SLOTS;
 
-    if (vkCreateDescriptorPool(context.device, &poolInfo, nullptr, &vk_scene_descriptor_pool) != VK_SUCCESS) {
-        std::cerr << "Failed to create descriptor pool!\n";
-        return false;
-    }
+	VkDescriptorPoolCreateInfo model_pool_info{};
+	model_pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+	model_pool_info.poolSizeCount = 1;
+	model_pool_info.pPoolSizes = &model_pool_size;
+	model_pool_info.maxSets = MAX_MODEL_SLOTS;
 
-    // 3. Выделяем сами Descriptor Sets (по одному на каждый кадр swapchain)
-    std::vector<VkDescriptorSetLayout> layouts(vk_swapchain_images.size(), vk_descriptor_set_layout);
-    VkDescriptorSetAllocateInfo allocInfo{};
-    allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    allocInfo.descriptorPool = vk_scene_descriptor_pool;
-    allocInfo.descriptorSetCount = static_cast<uint32_t>(vk_swapchain_images.size());
-    allocInfo.pSetLayouts = layouts.data();
+	if (vkCreateDescriptorPool(context.device, &model_pool_info, nullptr,
+							   &model_descriptor_pool) != VK_SUCCESS) {
+		std::cerr << "Failed to create model descriptor pool!\n";
+		return;
+	}
 
-    vk_descriptor_sets.resize(vk_swapchain_images.size());
-    if (vkAllocateDescriptorSets(context.device, &allocInfo, vk_descriptor_sets.data()) != VK_SUCCESS) {
-        std::cerr << "Failed to allocate descriptor sets!\n";
-        return false;
-    }
+		   // --- Выделение дескрипторов ---
+	std::vector<VkDescriptorSetLayout> layouts(MAX_MODEL_SLOTS, model_descriptor_set_layout);
+	VkDescriptorSetAllocateInfo alloc_info{};
+	alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+	alloc_info.descriptorPool = model_descriptor_pool;
+	alloc_info.descriptorSetCount = MAX_MODEL_SLOTS;
+	alloc_info.pSetLayouts = layouts.data();
 
-    // 4. Обновляем Descriptor Sets, указывая на наши конкретные VkBuffer
-    for (size_t i = 0; i < vk_swapchain_images.size(); i++) {
-        VkDescriptorBufferInfo bufferInfo{};
-        bufferInfo.buffer = uniform_buffers[i];
-        bufferInfo.offset = 0;
-		bufferInfo.range = sizeof(CameraUBO);
+	model_descriptor_sets.resize(MAX_MODEL_SLOTS);
+	if (vkAllocateDescriptorSets(context.device, &alloc_info, model_descriptor_sets.data()) != VK_SUCCESS) {
+		std::cerr << "Failed to allocate model descriptor sets!\n";
+		return;
+	}
 
-        VkWriteDescriptorSet descriptorWrite{};
-        descriptorWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        descriptorWrite.dstSet = vk_descriptor_sets[i];
-        descriptorWrite.dstBinding = 0;
-        descriptorWrite.dstArrayElement = 0;
-        descriptorWrite.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        descriptorWrite.descriptorCount = 1;
-        descriptorWrite.pBufferInfo = &bufferInfo;
+		   // --- Привязка буферов ---
+	for (uint32_t i = 0; i < MAX_MODEL_SLOTS; i++) {
+		VkDescriptorBufferInfo buffer_info{};
+		buffer_info.buffer = model_uniform_buffers[i];
+		buffer_info.offset = 0;
+		buffer_info.range = sizeof(ModelUBO);
 
-        vkUpdateDescriptorSets(context.device, 1, &descriptorWrite, 0, nullptr);
-    }
+		VkWriteDescriptorSet descriptor_write{};
+		descriptor_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		descriptor_write.dstSet = model_descriptor_sets[i];
+		descriptor_write.dstBinding = 0;
+		descriptor_write.dstArrayElement = 0;
+		descriptor_write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		descriptor_write.descriptorCount = 1;
+		descriptor_write.pBufferInfo = &buffer_info;
 
-    return true;
+		vkUpdateDescriptorSets(context.device, 1, &descriptor_write, 0, nullptr);
+	}
 }
 
-VkFormat selectDepthFormat(VkPhysicalDevice physical_device) {
+VkFormat select_depth_format(VkPhysicalDevice physical_device) {
 	// Prefer the original format and preserve stencil support in the fallback.
 	const VkFormat candidates[] = {
 		VK_FORMAT_D24_UNORM_S8_UINT,
@@ -370,7 +476,7 @@ bool initializeImGUI() {
 }
 
 // 1. Чтение файла шейдера в вектор байтов
-std::vector<char> loadShader(const std::string& filename) {
+std::vector<char> load_shader(const std::string& filename) {
     std::ifstream file(filename, std::ios::ate | std::ios::binary);
     if (!file.is_open()) {
         throw std::runtime_error("Failed to open shader file: " + filename + 
@@ -381,26 +487,27 @@ std::vector<char> loadShader(const std::string& filename) {
     file.seekg(0);
     file.read(buffer.data(), fileSize);
     file.close();
+
     return buffer;
 }
 
 // 2. Создание VkShaderModule из прочитанных байтов
 VkShaderModule create_shader_module(const std::vector<char>& code) {
-    VkShaderModuleCreateInfo createInfo{};
-    createInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    createInfo.codeSize = code.size();
-    createInfo.pCode = reinterpret_cast<const uint32_t*>(code.data());
+	VkShaderModuleCreateInfo create_info{};
+	create_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+	create_info.codeSize = code.size();
+	create_info.pCode = reinterpret_cast<const uint32_t*>(code.data());
 
-    VkShaderModule shaderModule;
-    if (vkCreateShaderModule(context.device, &createInfo, nullptr, &shaderModule) != VK_SUCCESS) {
+	VkShaderModule shader_module;
+	if (vkCreateShaderModule(context.device, &create_info, nullptr, &shader_module) != VK_SUCCESS) {
         throw std::runtime_error("Failed to create shader module!");
     }
-    return shaderModule;
+	return shader_module;
 }
 
 bool create_graphics_pipeline() {
-    auto vert_shader_code = loadShader("shaders/scene.vert.spv");
-    auto frag_shader_code = loadShader("shaders/scene.frag.spv");
+	auto vert_shader_code = load_shader("shaders/scene.vert.spv");
+	auto frag_shader_code = load_shader("shaders/scene.frag.spv");
 
 	VkShaderModule vert_shader_module = create_shader_module(vert_shader_code);
 	VkShaderModule frag_shader_module = create_shader_module(frag_shader_code);
@@ -427,9 +534,10 @@ bool create_graphics_pipeline() {
         .inputRate = VK_VERTEX_INPUT_RATE_VERTEX,
     };
 
-    std::array<VkVertexInputAttributeDescription, 2> attr_descs = {
+	std::array<VkVertexInputAttributeDescription, 3> attr_descs = {
         VkVertexInputAttributeDescription{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(common::Vertex, pos)},
-        VkVertexInputAttributeDescription{1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(common::Vertex, color)},
+		VkVertexInputAttributeDescription{1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(common::Vertex, normal)},
+		VkVertexInputAttributeDescription{2, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(common::Vertex, color)},
     };
 
     VkPipelineVertexInputStateCreateInfo vertex_input = {
@@ -501,17 +609,17 @@ bool create_graphics_pipeline() {
         .pDynamicStates = dynamic_states.data(),
     };
 
-	VkPushConstantRange push_constant_range{};
-	push_constant_range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
-	push_constant_range.offset = 0;
-	push_constant_range.size = sizeof(ObjectPushConstants);
+	std::array<VkDescriptorSetLayout, 2> set_layouts = {
+		scene_descriptor_set_layout,
+		model_descriptor_set_layout
+	};
 
     VkPipelineLayoutCreateInfo pipeline_layout_info = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-        .setLayoutCount = 1,
-        .pSetLayouts = &vk_descriptor_set_layout,
-		.pushConstantRangeCount = 1,
-		.pPushConstantRanges = &push_constant_range
+		.setLayoutCount = 2,
+		.pSetLayouts = set_layouts.data(),
+		.pushConstantRangeCount = 0,
+		.pPushConstantRanges = nullptr
     };
 
     if (vkCreatePipelineLayout(context.device, &pipeline_layout_info, nullptr, &vk_pipeline_layout) != VK_SUCCESS) {
@@ -547,7 +655,7 @@ bool create_graphics_pipeline() {
     return true;
 }
 
-bool initializeScene() {
+bool initialize_scene() {
 	if (! create_graphics_pipeline()) {
 		std::cerr << "Failed to create graphics pipeline\n";
 		return false;
@@ -555,6 +663,8 @@ bool initializeScene() {
 
 	return true;
 }
+
+SceneSettings current_settings;
 
 void drawImGUI() {
 	vkResetCommandBuffer(vk_imgui_command_buffer, 0);
@@ -582,99 +692,143 @@ void drawImGUI() {
 	vkEndCommandBuffer(vk_imgui_command_buffer);
 }
 
-void drawScene(const scene::Scene& scene, scene::MeshRegistry& mesh_registry) {
-    vkResetCommandBuffer(vk_command_buffer, 0);
+void update_scene_uniform_buffer(uint32_t current_image) {
+	SceneUBO ubo{};
 
-    const VkCommandBufferBeginInfo command_buffer_begin = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
-    };
-    vkBeginCommandBuffer(vk_command_buffer, &command_buffer_begin);
+	ubo.view = glm::lookAt(
+		current_settings.camera_pos,
+		current_settings.camera_target,
+		glm::vec3(0.0f, 0.0f, 1.0f));
 
-    VkClearValue clear_color = {{{0.1f, 0.1f, 0.2f, 1.0f}}};
+	float aspect_ratio = context.swapchain_extent.width
+						 / (float)context.swapchain_extent.height;
+
+	if (current_settings.is_perspective) {
+		ubo.proj = glm::perspective(
+			glm::radians(current_settings.fov_degrees),
+			aspect_ratio, 0.1f, 100.0f);
+	} else {
+		float h = current_settings.ortho_size;
+		float w = h * aspect_ratio;
+		ubo.proj = glm::ortho(-w, w, -h, h, 0.1f, 100.0f);
+	}
+	ubo.proj[1][1] *= -1.0f;
+
+	ubo.camera_pos = glm::vec4(current_settings.camera_pos, 1.0f);
+	ubo.light_dir  = glm::vec4(glm::normalize(current_settings.light_dir), 0.0f);
+	ubo.light_color = glm::vec4(
+		current_settings.light_color * current_settings.light_intensity, 0.0f);
+	ubo.ambient = glm::vec4(current_settings.ambient, 0.0f);
+
+	ubo.light_counts = glm::vec4(static_cast<float>(current_settings.point_lights.size()), 0.0f, 0.0f, 0.0f);
+
+	void* data;
+	vkMapMemory(context.device, scene_uniform_buffers_memory[current_image],
+				0, sizeof(ubo), 0, &data);
+	memcpy(data, &ubo, sizeof(ubo));
+	vkUnmapMemory(context.device, scene_uniform_buffers_memory[current_image]);
+
+	void *light_data;
+	VkDeviceSize ssbo_size = sizeof(PointLight) * MAX_POINT_LIGHTS;
+	vkMapMemory(context.device, point_light_buffers_memory[current_image], 0, ssbo_size, 0, &light_data);
+	if (!current_settings.point_lights.empty()) {
+		memcpy(light_data, current_settings.point_lights.data(),
+			   current_settings.point_lights.size() * sizeof(PointLight));
+	}
+	vkUnmapMemory(context.device, point_light_buffers_memory[current_image]);
+}
+
+void update_model_uniform_buffer(uint32_t slot, const glm::mat4& model_matrix) {
+	ModelUBO ubo{};
+	ubo.model      = model_matrix;
+	ubo.albedo     = glm::vec4(current_settings.albedo, 0.0f);
+	ubo.spec_color = glm::vec4(current_settings.spec_color,
+							   current_settings.shininess);
+
+	void* data;
+	vkMapMemory(context.device, model_uniform_buffers_memory[slot],
+				0, sizeof(ubo), 0, &data);
+	memcpy(data, &ubo, sizeof(ubo));
+	vkUnmapMemory(context.device, model_uniform_buffers_memory[slot]);
+}
+
+void draw_scene(const scene::Scene& scene, scene::MeshRegistry& mesh_registry) {
+	vkResetCommandBuffer(vk_command_buffer, 0);
+
+	const VkCommandBufferBeginInfo command_buffer_begin = {
+		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+		.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+	};
+	vkBeginCommandBuffer(vk_command_buffer, &command_buffer_begin);
+
+	VkClearValue clear_color = {{{0.1f, 0.1f, 0.2f, 1.0f}}};
 	VkClearValue clear_depth = {1.0f, 0};
-    std::array<VkClearValue, 2> clear_values = {clear_color, clear_depth};
+	std::array<VkClearValue, 2> clear_values = {clear_color, clear_depth};
 
-    const VkRenderPassBeginInfo render_pass_begin = {
-        .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
-        .renderPass = context.render_pass, // <-- ИСПОЛЬЗУЕМ СУЩЕСТВУЮЩИЙ
-        .framebuffer = vk_framebuffers[vk_swapchain_current_image], // <-- ИСПОЛЬЗУЕМ СУЩЕСТВУЮЩИЙ
-        .renderArea = { .extent = context.swapchain_extent },
-        .clearValueCount = static_cast<uint32_t>(clear_values.size()),
-        .pClearValues = clear_values.data(),
-    };
+	const VkRenderPassBeginInfo render_pass_begin = {
+													 .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
+													 .renderPass = context.render_pass,
+													 .framebuffer = vk_framebuffers[vk_swapchain_current_image],
+													 .renderArea = { .extent = context.swapchain_extent },
+													 .clearValueCount = static_cast<uint32_t>(clear_values.size()),
+													 .pClearValues = clear_values.data(),
+													 };
 
-    vkCmdBeginRenderPass(vk_command_buffer, &render_pass_begin, VK_SUBPASS_CONTENTS_INLINE);
+	vkCmdBeginRenderPass(vk_command_buffer, &render_pass_begin, VK_SUBPASS_CONTENTS_INLINE);
+	vkCmdBindPipeline(vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk_graphics_pipeline);
 
-    vkCmdBindPipeline(vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk_graphics_pipeline);
+		   // Set 0: Scene — привязываем один раз на кадр
+	vkCmdBindDescriptorSets(vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+							vk_pipeline_layout,
+							0,    // firstSet = 0
+							1,    // descriptorSetCount
+							&scene_descriptor_sets[vk_swapchain_current_image],
+							0, nullptr);
 
-    vkCmdBindDescriptorSets(vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            vk_pipeline_layout, 0, 1,
-                            &vk_descriptor_sets[vk_swapchain_current_image], 0, nullptr);
+	VkViewport viewport = {
+		.x = 0.0f, .y = 0.0f,
+		.width = static_cast<float>(context.swapchain_extent.width),
+		.height = static_cast<float>(context.swapchain_extent.height),
+		.minDepth = 0.0f, .maxDepth = 1.0f,
+	};
+	vkCmdSetViewport(vk_command_buffer, 0, 1, &viewport);
 
-    VkViewport viewport = {
-        .x = 0.0f,
-        .y = 0.0f,
-        .width = static_cast<float>(context.swapchain_extent.width),
-        .height = static_cast<float>(context.swapchain_extent.height),
-        .minDepth = 0.0f,
-        .maxDepth = 1.0f,
-    };
-    vkCmdSetViewport(vk_command_buffer, 0, 1, &viewport);
+	VkRect2D scissor = { .offset = {0, 0}, .extent = context.swapchain_extent };
+	vkCmdSetScissor(vk_command_buffer, 0, 1, &scissor);
 
-    VkRect2D scissor = {
-        .offset = {0, 0},
-        .extent = context.swapchain_extent,
-    };
-    vkCmdSetScissor(vk_command_buffer, 0, 1, &scissor);
-
-	for(const auto &object : scene.objects())
-	{
-		if(! object.visible)
+	uint32_t slot = 0;
+	for (const auto& object : scene.objects()) {
+		if (!object.visible || slot >= MAX_MODEL_SLOTS)
 		{
 			continue;
 		}
 
-		GpuMesh &mesh = mesh_registry.get(context.allocator, object.mesh_type);
+		// Обновляем Model UBO для этого объекта
+		update_model_uniform_buffer(slot, object.get_model_matrix());
 
-		ObjectPushConstants push_constants{
-			.model = object.getModelMatrix()
-		};
+			   // Set 1: Model — привязываем для каждого объекта
+		vkCmdBindDescriptorSets(vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+								vk_pipeline_layout,
+								1,    // firstSet = 1
+								1,    // descriptorSetCount
+								&model_descriptor_sets[slot],
+								0, nullptr);
 
-		vkCmdPushConstants(vk_command_buffer, vk_pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push_constants), &push_constants);
+		GpuMesh& mesh = mesh_registry.get(context.allocator, object.mesh_type);
 
 		const VkDeviceSize offsets[] = {0};
+		vkCmdBindVertexBuffers(vk_command_buffer, 0, 1, &mesh.vertex_buffer, offsets);
+		vkCmdBindIndexBuffer(vk_command_buffer, mesh.index_buffer, 0, mesh.index_type);
+		vkCmdDrawIndexed(vk_command_buffer, mesh.index_count, 1, 0, 0, 0);
 
-		vkCmdBindVertexBuffers(
-			vk_command_buffer,
-			0,
-			1,
-			&mesh.vertex_buffer,
-			offsets
-		);
-
-		vkCmdBindIndexBuffer(
-			vk_command_buffer,
-			mesh.index_buffer,
-			0,
-			mesh.index_type
-		);
-
-		vkCmdDrawIndexed(
-			vk_command_buffer,
-			mesh.index_count,
-			1,
-			0,
-			0,
-			0
-		);
+		slot++;
 	}
 
 	vkCmdEndRenderPass(vk_command_buffer);
 	vkEndCommandBuffer(vk_command_buffer);
 }
 
-bool rebuildSwapchain(uint32_t width, uint32_t height) {
+bool rebuild_swapchain(uint32_t width, uint32_t height) {
 	vkQueueWaitIdle(context.graphics_queue);
 
 	vkb::SwapchainBuilder sb(context.physical_device, context.device, vk_surface,
@@ -813,41 +967,6 @@ bool rebuildSwapchain(uint32_t width, uint32_t height) {
 	return true;
 }
 
-SceneSettings current_settings;
-
-void update_uniform_buffer(uint32_t current_image) {
-	CameraUBO ubo{};
-
-    ///< Матрица Вида
-    ubo.view = glm::lookAt(current_settings.camera_pos,
-                           current_settings.camera_target,
-                           glm::vec3(0.0f, 0.0f, 1.0f));
-
-    ///< Матрица Проекции
-    float aspect_ratio = context.swapchain_extent.width / (float)context.swapchain_extent.height;
-
-    if (current_settings.is_perspective) {
-        ubo.proj = glm::perspective(glm::radians(current_settings.fov_degrees),
-                                    aspect_ratio,
-                                    0.1f, 100.0f);
-    } else {
-
-        float ortho_height = current_settings.ortho_size;
-        float ortho_width = ortho_height * aspect_ratio;
-        ubo.proj = glm::ortho(-ortho_width, ortho_width,
-                              -ortho_height, ortho_height,
-                              0.1f, 100.0f);
-    }
-
-    ubo.proj[1][1] *= -1.0f;
-
-    // Копирование в буфер (твой старый код)
-    void* data;
-	vkMapMemory(context.device, uniform_buffers_memory[current_image], 0, sizeof(ubo), 0, &data);
-    memcpy(data, &ubo, sizeof(ubo));
-	vkUnmapMemory(context.device, uniform_buffers_memory[current_image]);
-}
-
 } // namespace
 
 Context context;
@@ -882,7 +1001,7 @@ bool initialize(GLFWwindow* const window) {
 
 	auto vkb_physical_device = pds_result.value();
 
-	vk_depth_buffer_format = selectDepthFormat(vkb_physical_device.physical_device);
+	vk_depth_buffer_format = select_depth_format(vkb_physical_device.physical_device);
 	if (vk_depth_buffer_format == VK_FORMAT_UNDEFINED) {
 		std::cerr << "No supported depth/stencil attachment format found\n";
 		return false;
@@ -1120,19 +1239,15 @@ bool initialize(GLFWwindow* const window) {
 		.commandBufferCount = 1,
 	};
 
-    createUniformBuffers();
-
-    if (!createDescriptorSets()) {
-        std::cerr << "Failed to create descriptor sets\n";
-        return false;
-    }
+	create_scene_resources();
+	create_model_resources();
 
 	if (vkAllocateCommandBuffers(context.device, &command_buffers, &vk_command_buffer) != VK_SUCCESS) {
 		std::cerr << "Failed to allocate Vulkan command buffer\n";
 		return false;
 	}
 
-	if (!initializeScene()) {
+	if (!initialize_scene()) {
 		std::cerr << "Failed to initialize Scene Vulkan rendering backend\n";
 		return false;
 	}
@@ -1178,13 +1293,27 @@ void shutdown() {
 	}
 	vkDestroySwapchainKHR(context.device, vk_swapchain, nullptr);
 
-	for (size_t i = 0; i < vk_swapchain_images.size(); i++) {
-		vkDestroyBuffer(context.device, uniform_buffers[i], nullptr);
-		vkFreeMemory(context.device, uniform_buffers_memory[i], nullptr);
+	// Уничтожение ресурсов моделей
+	for (uint32_t i = 0; i < MAX_MODEL_SLOTS; i++) {
+		vkDestroyBuffer(context.device, model_uniform_buffers[i], nullptr);
+		vkFreeMemory(context.device, model_uniform_buffers_memory[i], nullptr);
+	}
+	vkDestroyDescriptorPool(context.device, model_descriptor_pool, nullptr);
+	vkDestroyDescriptorSetLayout(context.device, model_descriptor_set_layout, nullptr);
+
+	// Уничтожение ресурсов сцены
+	for (size_t i = 0; i < scene_uniform_buffers.size(); i++) {
+		vkDestroyBuffer(context.device, scene_uniform_buffers[i], nullptr);
+		vkFreeMemory(context.device, scene_uniform_buffers_memory[i], nullptr);
 	}
 
-	vkDestroyDescriptorPool(context.device, vk_scene_descriptor_pool, nullptr);
-	vkDestroyDescriptorSetLayout(context.device, vk_descriptor_set_layout, nullptr);
+	for (size_t i = 0; i < point_light_buffers.size(); i++) {
+		vkDestroyBuffer(context.device, point_light_buffers[i], nullptr);
+		vkFreeMemory(context.device, point_light_buffers_memory[i], nullptr);
+	}
+
+	vkDestroyDescriptorPool(context.device, scene_descriptor_pool, nullptr);
+	vkDestroyDescriptorSetLayout(context.device, scene_descriptor_set_layout, nullptr);
 
 	vmaDestroyAllocator(context.allocator);
 	vkDestroyDevice(context.device, nullptr);
@@ -1215,7 +1344,7 @@ retry_acquire:
 		break;
 
 	case VK_ERROR_OUT_OF_DATE_KHR:
-		rebuildSwapchain(vk_swapchain_resize_width, vk_swapchain_resize_height);
+		rebuild_swapchain(vk_swapchain_resize_width, vk_swapchain_resize_height);
 		goto retry_acquire;
 
 	case VK_SUBOPTIMAL_KHR:
@@ -1229,7 +1358,7 @@ retry_acquire:
 
 	vkResetFences(context.device, 1, &vk_fence_frame_in_flight);
 
-    update_uniform_buffer(vk_swapchain_current_image);
+	update_scene_uniform_buffer(vk_swapchain_current_image);
 
 	return {
 		.framebuffer = vk_framebuffers[vk_swapchain_current_image],
@@ -1242,7 +1371,7 @@ void update_scene_settings(const SceneSettings& new_settings) {
 }
 
 void submit_and_present(const scene::Scene& scene, scene::MeshRegistry& mesh_registry) {
-	drawScene(scene, mesh_registry);
+	draw_scene(scene, mesh_registry);
 	drawImGUI();
 
 	const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -1277,7 +1406,7 @@ void submit_and_present(const scene::Scene& scene, scene::MeshRegistry& mesh_reg
 	if (result == VK_ERROR_OUT_OF_DATE_KHR ||
 	    result == VK_SUBOPTIMAL_KHR ||
 	    vk_swapchain_resize_require) {
-		rebuildSwapchain(vk_swapchain_resize_width, vk_swapchain_resize_height);
+		rebuild_swapchain(vk_swapchain_resize_width, vk_swapchain_resize_height);
 	} else if (result != VK_SUCCESS) {
 		std::cerr << "Failed to present Vulkan swapchain image\n";
 	}

@@ -365,33 +365,125 @@ files:
        limitations under the License.
 - name: source/application.cpp
   content: "#include \"source/application.hpp\"\n#include \"source/graphics_internal.hpp\"\
-    \n\n#include <imgui.h>\n\nnamespace application {\n\ngraphics::internal::SceneSettings\
-    \ scene_settings;\n\ngraphics::scene::Scene editor_scene;\ngraphics::scene::MeshRegistry\
-    \ mesh_registry;\n\nbool initialize() {\n\teditor_scene.addObject(graphics::scene::MeshType::PYRAMID);\n\
-    \n\tauto &cube = editor_scene.addObject(graphics::scene::MeshType::CUBE);\n\t\
-    cube.position = glm::vec3(-1.0, -1.0, -1.0);\n\n\tauto &pyramid = editor_scene.addObject(graphics::scene::MeshType::PYRAMID);\n\
+    \n#include <imgui.h>\n#include <GLFW/glfw3.h>\n#include <glm/gtc/matrix_transform.hpp>\n\
+    \nnamespace application {\n\n// ──────────────────────────────────────────────\n\
+    //  Состояние\n// ──────────────────────────────────────────────\ngraphics::internal::SceneSettings\
+    \ scene_settings;\ngraphics::scene::Scene editor_scene;\ngraphics::scene::MeshRegistry\
+    \ mesh_registry;\n\nnamespace {\nGLFWwindow* app_window = nullptr;\n\n\t   //\
+    \ Камера: состояние мыши для режима «полёта»\ndouble last_mouse_x = 0.0;\ndouble\
+    \ last_mouse_y = 0.0;\nbool rmb_was_pressed = false;\nfloat camera_speed = 3.0f;\
+    \       // единиц/сек\nfloat mouse_sensitivity = 0.003f;\n\nconstexpr float panel_width\
+    \ = 320.0f;\n}\n\n// ──────────────────────────────────────────────\n//  Init\
+    \ / Shutdown\n// ──────────────────────────────────────────────\nbool initialize(GLFWwindow*\
+    \ window) {\n\tapp_window = window;\n\n\teditor_scene.addObject(graphics::scene::MeshType::PYRAMID);\n\
+    \tauto &cube = editor_scene.addObject(graphics::scene::MeshType::CUBE);\n\tcube.position\
+    \ = glm::vec3(-1.0, -1.0, -1.0);\n\tauto &pyramid = editor_scene.addObject(graphics::scene::MeshType::PYRAMID);\n\
     \tpyramid.position = glm::vec3(1.0, 1.0, 1.0);\n\n\treturn true;\n}\n\nvoid shutdown()\
     \ {\n\tauto& context = graphics::internal::context;\n\tvkQueueWaitIdle(context.graphics_queue);\n\
-    \tmesh_registry.destroyAll(context.allocator);\n}\n\nvoid update([[maybe_unused]]\
-    \ double time) {\n    // 1. Начинаем рисовать окно ImGui\n    ImGui::Begin(\"\
-    3D Scene Settings\");\n\n    // --- Позиция камеры ---\n    ImGui::Text(\"Camera\
-    \ Position\");\n    // SliderFloat3 принимает указатель на первый элемент vec3\
-    \ (x), и ImGui сам редактирует x, y, z подряд\n    ImGui::SliderFloat3(\"Position\"\
-    , &scene_settings.camera_pos.x, -10.0f, 10.0f, \"%.2f\");\n\n    ImGui::Text(\"\
-    Camera Target\");\n    ImGui::SliderFloat3(\"Target\", &scene_settings.camera_target.x,\
-    \ -10.0f, 10.0f, \"%.2f\");\n\n    ImGui::Separator();\n\n    // --- Тип проекции\
-    \ ---\n    ImGui::Text(\"Projection Type\");\n    if (ImGui::RadioButton(\"Perspective\"\
-    , scene_settings.is_perspective)) {\n        scene_settings.is_perspective = true;\n\
-    \    }\n    ImGui::SameLine();\n    if (ImGui::RadioButton(\"Orthographic\", !scene_settings.is_perspective))\
-    \ {\n        scene_settings.is_perspective = false;\n    }\n\n    // --- Параметры\
-    \ проекции (меняются в зависимости от типа) ---\n    if (scene_settings.is_perspective)\
-    \ {\n        ImGui::SliderFloat(\"Field of View (FOV)\", &scene_settings.fov_degrees,\
-    \ 10.0f, 120.0f, \"%.1f deg\");\n    } else {\n        ImGui::SliderFloat(\"Ortho\
-    \ Size (Height)\", &scene_settings.ortho_size, 1.0f, 20.0f, \"%.1f\");\n    }\n\
-    \n    ImGui::End();\n\n    graphics::internal::update_scene_settings(scene_settings);\n\
+    \tmesh_registry.destroyAll(context.allocator);\n}\n\n// ──────────────────────────────────────────────\n\
+    //  UE5-подобное управление камерой\n// ──────────────────────────────────────────────\n\
+    void handleCameraInput(double dt) {\n\tif (!app_window) return;\n\n\t\t   // Не\
+    \ перехватываем ввод, если ImGui активен\n\tImGuiIO& io = ImGui::GetIO();\n\n\t\
+    \t   // --- Вращение (правая кнопка мыши) ---\n\tint rmb = glfwGetMouseButton(app_window,\
+    \ GLFW_MOUSE_BUTTON_RIGHT);\n\tbool want_mouse = io.WantCaptureMouse;\n\n\tif\
+    \ (rmb == GLFW_PRESS && !want_mouse) {\n\t\tif (!rmb_was_pressed) {\n\t\t\trmb_was_pressed\
+    \ = true;\n\t\t\tglfwGetCursorPos(app_window, &last_mouse_x, &last_mouse_y);\n\
+    \t\t\t// Скрываем и захватываем курсор\n\t\t\tglfwSetInputMode(app_window, GLFW_CURSOR,\
+    \ GLFW_CURSOR_DISABLED);\n\t\t}\n\n\t\tdouble mx, my;\n\t\tglfwGetCursorPos(app_window,\
+    \ &mx, &my);\n\t\tdouble dx = mx - last_mouse_x;\n\t\tdouble dy = my - last_mouse_y;\n\
+    \t\tlast_mouse_x = mx;\n\t\tlast_mouse_y = my;\n\n\t\t\t   // Текущее направление\
+    \ взгляда\n\t\tglm::vec3 dir = scene_settings.camera_target - scene_settings.camera_pos;\n\
+    \n\t\t\t   // Yaw: вращение вокруг оси Z (Z-up)\n\t\tfloat yaw = static_cast<float>(-dx\
+    \ * mouse_sensitivity);\n\t\tglm::mat4 yaw_rot = glm::rotate(glm::mat4(1.0f),\
+    \ yaw, glm::vec3(0, 0, 1));\n\t\tdir = glm::vec3(yaw_rot * glm::vec4(dir, 0.0f));\n\
+    \n\t\t\t   // Pitch: вращение вокруг локальной правой оси\n\t\tglm::vec3 right\
+    \ = glm::normalize(glm::cross(dir, glm::vec3(0, 0, 1)));\n\t\tfloat pitch = static_cast<float>(-dy\
+    \ * mouse_sensitivity);\n\t\tglm::mat4 pitch_rot = glm::rotate(glm::mat4(1.0f),\
+    \ pitch, right);\n\t\tglm::vec3 new_dir = glm::vec3(pitch_rot * glm::vec4(dir,\
+    \ 0.0f));\n\n\t\t\t   // Ограничиваем pitch, чтобы не «переворачивало»\n\t\tfloat\
+    \ angle_to_up = glm::dot(glm::normalize(new_dir), glm::vec3(0, 0, 1));\n\t\tif\
+    \ (glm::abs(angle_to_up) < 0.99f) {\n\t\t\tdir = new_dir;\n\t\t}\n\n\t\tscene_settings.camera_target\
+    \ = scene_settings.camera_pos + dir;\n\t} else {\n\t\tif (rmb_was_pressed) {\n\
+    \t\t\trmb_was_pressed = false;\n\t\t\tglfwSetInputMode(app_window, GLFW_CURSOR,\
+    \ GLFW_CURSOR_NORMAL);\n\t\t}\n\t}\n\n\t\t   // --- Перемещение (WASD + Q/E) ---\n\
+    \tbool want_keyboard = io.WantCaptureKeyboard;\n\tif (want_keyboard) return;\n\
+    \n\tglm::vec3 forward = glm::normalize(scene_settings.camera_target - scene_settings.camera_pos);\n\
+    \tglm::vec3 right   = glm::normalize(glm::cross(forward, glm::vec3(0, 0, 1)));\n\
+    \tglm::vec3 up(0.0f, 0.0f, 1.0f);\n\n\tglm::vec3 move(0.0f);\n\tif (glfwGetKey(app_window,\
+    \ GLFW_KEY_W) == GLFW_PRESS) move += forward;\n\tif (glfwGetKey(app_window, GLFW_KEY_S)\
+    \ == GLFW_PRESS) move -= forward;\n\tif (glfwGetKey(app_window, GLFW_KEY_D) ==\
+    \ GLFW_PRESS) move += right;\n\tif (glfwGetKey(app_window, GLFW_KEY_A) == GLFW_PRESS)\
+    \ move -= right;\n\tif (glfwGetKey(app_window, GLFW_KEY_E) == GLFW_PRESS) move\
+    \ += up;\n\tif (glfwGetKey(app_window, GLFW_KEY_Q) == GLFW_PRESS) move -= up;\n\
+    \n\tif (glm::length(move) > 0.001f) {\n\t\tmove = glm::normalize(move) * camera_speed\
+    \ * static_cast<float>(dt);\n\t\tscene_settings.camera_pos    += move;\n\t\tscene_settings.camera_target\
+    \ += move;\n\t}\n}\n\n// ──────────────────────────────────────────────\n//  UI-секции\
+    \ (каждая — отдельная функция)\n// ──────────────────────────────────────────────\n\
+    void renderCameraSection() {\n\tif (!ImGui::CollapsingHeader(\"Camera\", ImGuiTreeNodeFlags_DefaultOpen))\n\
+    \t\treturn;\n\n\tImGui::DragFloat3(\"Position\", &scene_settings.camera_pos.x,\
+    \ 0.1f, -50.0f, 50.0f, \"%.2f\");\n\tImGui::DragFloat3(\"Target\", &scene_settings.camera_target.x,\
+    \ 0.1f, -50.0f, 50.0f, \"%.2f\");\n\tImGui::Separator();\n\n\tImGui::Text(\"Projection\"\
+    );\n\tif (ImGui::RadioButton(\"Perspective\", scene_settings.is_perspective))\n\
+    \t\tscene_settings.is_perspective = true;\n\tImGui::SameLine();\n\tif (ImGui::RadioButton(\"\
+    Orthographic\", !scene_settings.is_perspective))\n\t\tscene_settings.is_perspective\
+    \ = false;\n\n\tif (scene_settings.is_perspective) {\n\t\tImGui::SliderFloat(\"\
+    FOV\", &scene_settings.fov_degrees, 10.0f, 120.0f, \"%.1f deg\");\n\t} else {\n\
+    \t\tImGui::SliderFloat(\"Ortho Size\", &scene_settings.ortho_size, 1.0f, 20.0f,\
+    \ \"%.1f\");\n\t}\n\n\tImGui::Spacing();\n\tImGui::SliderFloat(\"Move Speed\"\
+    , &camera_speed, 0.5f, 20.0f, \"%.1f\");\n\tImGui::SliderFloat(\"Mouse Sensitivity\"\
+    , &mouse_sensitivity, 0.001f, 0.01f, \"%.4f\");\n}\n\nvoid renderSceneObjectsSection()\
+    \ {\n\tif (!ImGui::CollapsingHeader(\"Scene Objects\"))\n\t\treturn;\n\n\tauto&\
+    \ objects = editor_scene.objects();\n\tfor (auto& obj : objects) {\n\t\tImGui::PushID(obj.id);\n\
+    \t\tif (ImGui::TreeNode(obj.name.c_str())) {\n\t\t\tImGui::DragFloat3(\"Position\"\
+    , &obj.position.x, 0.1f, -50.0f, 50.0f, \"%.2f\");\n\t\t\tImGui::DragFloat3(\"\
+    Rotation\", &obj.rotation.x, 0.01f, -3.14f, 3.14f, \"%.2f rad\");\n\t\t\tImGui::DragFloat3(\"\
+    Scale\", &obj.scale.x, 0.1f, 0.1f, 10.0f, \"%.2f\");\n\t\t\tImGui::Checkbox(\"\
+    Visible\", &obj.visible);\n\t\t\tImGui::TreePop();\n\t\t}\n\t\tImGui::PopID();\n\
+    \t}\n\tif (objects.empty()) {\n\t\tImGui::TextDisabled(\"Scene is empty.\");\n\
+    \t}\n}\n\nvoid renderLightingSection() {\n\tif (!ImGui::CollapsingHeader(\"Lighting\
+    \ & Material\", ImGuiTreeNodeFlags_DefaultOpen))\n\t\treturn;\n\n\tImGui::Text(\"\
+    Directional Light\");\n\tImGui::Separator();\n\tImGui::DragFloat3(\"Direction\"\
+    , &scene_settings.light_dir.x, 0.05f);\n\tImGui::ColorEdit3(\"Color\", &scene_settings.light_color.x);\n\
+    \tImGui::SliderFloat(\"Intensity\", &scene_settings.light_intensity, 0.0f, 3.0f,\
+    \ \"%.2f\");\n\n\tImGui::Spacing();\n\tImGui::Separator();\n\n\tImGui::Text(\"\
+    Material (Blinn-Phong)\");\n\tImGui::Separator();\n\tImGui::ColorEdit3(\"Albedo\"\
+    , &scene_settings.albedo.x);\n\tImGui::ColorEdit3(\"Specular Color\", &scene_settings.spec_color.x);\n\
+    \tImGui::SliderFloat(\"Shininess\", &scene_settings.shininess, 1.0f, 256.0f, \"\
+    %.0f\");\n\n\tImGui::Spacing();\n\tImGui::Separator();\n\n\tImGui::Text(\"Ambient\
+    \ Light\");\n\tImGui::Separator();\n\tImGui::ColorEdit3(\"Ambient\", &scene_settings.ambient.x);\n\
+    \n\n\tImGui::Spacing();\n\tImGui::Separator();\n\tImGui::Text(\"Point Lights\"\
+    );\n\n\tif (ImGui::Button(\"Add Point Light\")) {\n\t\tgraphics::internal::PointLight\
+    \ new_light;\n\t\t// Размещаем их по линии для удобства\n\t\tfloat offset = static_cast<float>(scene_settings.point_lights.size())\
+    \ * 1.5f;\n\t\tnew_light.position = glm::vec3(offset - 3.0f, 2.0f, 0.0f);\n\t\t\
+    new_light.intensity = 1.0f;\n\t\tnew_light.color = glm::vec3(1.0f, 1.0f, 1.0f);\n\
+    \t\tnew_light.radius = 5.0f;\n\t\tscene_settings.point_lights.push_back(new_light);\n\
+    \t}\n\tImGui::SameLine();\n\tif (ImGui::Button(\"Remove Last\")) {\n\t\tif (!scene_settings.point_lights.empty())\
+    \ {\n\t\t\tscene_settings.point_lights.pop_back();\n\t\t}\n\t}\n\n\tfor (size_t\
+    \ i = 0; i < scene_settings.point_lights.size(); i++) {\n\t\tImGui::PushID(static_cast<int>(i));\n\
+    \t\tchar label[32];\n\t\tsnprintf(label, sizeof(label), \"Light %zu\", i);\n\t\
+    \tif (ImGui::TreeNode(label)) {\n\t\t\tauto& light = scene_settings.point_lights[i];\n\
+    \t\t\tImGui::DragFloat3(\"Position\", &light.position.x, 0.1f);\n\t\t\tImGui::ColorEdit3(\"\
+    Color\", &light.color.x);\n\t\t\tImGui::SliderFloat(\"Intensity\", &light.intensity,\
+    \ 0.0f, 5.0f, \"%.2f\");\n\n\t\t\tif (ImGui::Button(\"Delete\")) {\n\t\t\t\tscene_settings.point_lights.erase(scene_settings.point_lights.begin()\
+    \ + i);\n\t\t\t\ti--; // Корректируем индекс после удаления\n\t\t\t}\n\t\t\tImGui::TreePop();\n\
+    \t\t}\n\t\tImGui::PopID();\n\t}\n}\n\n// ──────────────────────────────────────────────\n\
+    //  Главный update: фиксированная панель слева\n// ──────────────────────────────────────────────\n\
+    void update([[maybe_unused]] double time) {\n\tstatic double prev_time = time;\n\
+    \tdouble dt = time - prev_time;\n\tprev_time = time;\n\n\t\t   // Обработка ввода\
+    \ камеры (до UI, чтобы не конфликтовать с ImGui)\n\thandleCameraInput(dt);\n\n\
+    \t\t   // Фиксированная панель слева на всю высоту\n\tImGuiIO& io = ImGui::GetIO();\n\
+    \tImGui::SetNextWindowPos(ImVec2(0, 0));\n\tImGui::SetNextWindowSize(ImVec2(panel_width,\
+    \ io.DisplaySize.y));\n\n\tImGuiWindowFlags flags =\n\t\tImGuiWindowFlags_NoMove\
+    \ |\n\t\tImGuiWindowFlags_NoResize |\n\t\tImGuiWindowFlags_NoCollapse |\n\t\t\
+    ImGuiWindowFlags_NoTitleBar |\n\t\tImGuiWindowFlags_NoBringToFrontOnFocus |\n\t\
+    \tImGuiWindowFlags_NoScrollbar;\n\n\tImGui::Begin(\"Editor Panel\", nullptr, flags);\n\
+    \n\tImGui::Text(\"Vulkan Scene Editor\");\n\tImGui::Separator();\n\tImGui::Spacing();\n\
+    \n\trenderCameraSection();\n\tImGui::Spacing();\n\trenderSceneObjectsSection();\n\
+    \tImGui::Spacing();\n\trenderLightingSection();\n\n\tImGui::End();\n\n\t\t   //\
+    \ Передаём настройки рендереру\n\tgraphics::internal::update_scene_settings(scene_settings);\n\
     }\n\nvoid render(const graphics::internal::FrameData& fd) {\n\t(void)fd;\n}\n\n\
-    graphics::scene::Scene &get_scene() noexcept\n{\n\treturn editor_scene;\n}\n\n\
-    graphics::scene::MeshRegistry &get_mesh_registry() noexcept\n{\n\treturn mesh_registry;\n\
+    graphics::scene::Scene &get_scene() noexcept {\n\treturn editor_scene;\n}\n\n\
+    graphics::scene::MeshRegistry &get_mesh_registry() noexcept {\n\treturn mesh_registry;\n\
     }\n\n} // namespace application"
 - name: source/main.cpp
   content: "#include <cstdint>\n\n#include <iostream>\n\n#define GLFW_INCLUDE_NONE\n\
@@ -414,8 +506,8 @@ files:
     \ renderer\\n\";\n\t\tstatus = EXIT_FAILURE;\n\t\tgoto err_imgui_glfw_init;\n\t\
     }\n\n\tif (!graphics::internal::initialize(glfw_window)) {\n\t\tstd::cerr << \"\
     Failed to initialize graphics\\n\";\n\t\tstatus = EXIT_FAILURE;\n\t\tgoto err_graphics_init;\n\
-    \t}\n\n\tif (!application::initialize()) {\n\t\tstd::cerr << \"Failed to initialize\
-    \ application\\n\";\n\t\tstatus = EXIT_FAILURE;\n\t\tgoto err_application_init;\n\
+    \t}\n\n\tif (!application::initialize(glfw_window)) {\n\t\tstd::cerr << \"Failed\
+    \ to initialize application\\n\";\n\t\tstatus = EXIT_FAILURE;\n\t\tgoto err_application_init;\n\
     \t}\n\n\twhile (!glfwWindowShouldClose(glfw_window)) {\n\t\tconst double time\
     \ = glfwGetTime();\n\n\t\tglfwPollEvents();\n\t\tImGui_ImplGlfw_NewFrame();\n\n\
     \t\tImGui::NewFrame();\n\t\tapplication::update(time);\n\t\tImGui::Render();\n\
@@ -444,81 +536,127 @@ files:
     \ ImGUI */\nVkDescriptorPool vk_imgui_descriptor_pool;\nVkRenderPass vk_imgui_render_pass;\n\
     \nstd::vector<VkFramebuffer> vk_imgui_framebuffers;\nVkCommandPool vk_imgui_command_pool;\n\
     VkCommandBuffer vk_imgui_command_buffer;\n\n\nstd::vector<VkFramebuffer> vk_scene_framebuffers;\n\
-    \n/*Для проекция*/\nstd::vector<VkBuffer> uniform_buffers;\nstd::vector<VkDeviceMemory>\
-    \ uniform_buffers_memory;\nstd::vector<VkDescriptorSet> vk_descriptor_sets;\n\n\
-    VkDescriptorSetLayout vk_descriptor_set_layout = VK_NULL_HANDLE;\nVkDescriptorPool\
-    \ vk_scene_descriptor_pool = VK_NULL_HANDLE;\n\n// Для Pipeline-а отрисовки\n\
-    VkPipelineLayout vk_pipeline_layout = VK_NULL_HANDLE;\nVkPipeline vk_graphics_pipeline\
-    \ = VK_NULL_HANDLE;\n\nstruct CameraUBO{\n\tglm::mat4 view;  // Матрица вида (где\
-    \ стоит камера)\n\tglm::mat4 proj;  // Матрица проекции (наша \"линза\")\n};\n\
-    \nstruct ObjectPushConstants\n{\n\tglm::mat4 model;\n};\n\nuint32_t findMemoryType(uint32_t\
-    \ typeFilter, VkMemoryPropertyFlags properties) {\n    VkPhysicalDeviceMemoryProperties\
-    \ memProperties;\n    vkGetPhysicalDeviceMemoryProperties(context.physical_device,\
-    \ &memProperties);\n\n    for (uint32_t i = 0; i < memProperties.memoryTypeCount;\
-    \ i++) {\n        if ((typeFilter & (1 << i)) &&\n            (memProperties.memoryTypes[i].propertyFlags\
+    \n/* Descriptor set 0 */\nstd::vector<VkBuffer> scene_uniform_buffers;\nstd::vector<VkDeviceMemory>\
+    \ scene_uniform_buffers_memory;\nstd::vector<VkDescriptorSet> scene_descriptor_sets;\n\
+    VkDescriptorSetLayout scene_descriptor_set_layout = VK_NULL_HANDLE;\nVkDescriptorPool\
+    \ scene_descriptor_pool = VK_NULL_HANDLE;\n\n/* Descriptor set 1 */\nstd::vector<VkBuffer>\
+    \ model_uniform_buffers;\nstd::vector<VkDeviceMemory> model_uniform_buffers_memory;\n\
+    std::vector<VkDescriptorSet> model_descriptor_sets;\nVkDescriptorSetLayout model_descriptor_set_layout\
+    \ = VK_NULL_HANDLE;\nVkDescriptorPool model_descriptor_pool = VK_NULL_HANDLE;\n\
+    \n// Для Pipeline-а отрисовки\nVkPipelineLayout vk_pipeline_layout = VK_NULL_HANDLE;\n\
+    VkPipeline vk_graphics_pipeline = VK_NULL_HANDLE;\n\n///< Источники света\nstd::vector<VkBuffer>\
+    \ point_light_buffers;\nstd::vector<VkDeviceMemory> point_light_buffers_memory;\n\
+    \nstruct SceneUBO{\n\tglm::mat4 view;\n\tglm::mat4 proj;\n\tglm::vec4 camera_pos;\n\
+    \tglm::vec4 light_dir;\n\tglm::vec4 light_color;\n\tglm::vec4 ambient;       \
+    \ // 16 bytes, offset 208\n\tglm::vec4 light_counts;\n};\n\nstruct ModelUBO{\n\
+    \tglm::mat4 model;\n\tglm::vec4 albedo;\n\tglm::vec4 spec_color;\n};\n\nconstexpr\
+    \ uint32_t MAX_POINT_LIGHTS = 64;\nconstexpr uint32_t MAX_MODEL_SLOTS=16;\n\n\
+    uint32_t find_memory_type(uint32_t type_filter, VkMemoryPropertyFlags properties)\
+    \ {\n\tVkPhysicalDeviceMemoryProperties mem_properties;\n\tvkGetPhysicalDeviceMemoryProperties(context.physical_device,\
+    \ &mem_properties);\n\n\tfor (uint32_t i = 0; i < mem_properties.memoryTypeCount;\
+    \ i++) {\n\t\tif ((type_filter & (1 << i)) &&\n\t\t\t(mem_properties.memoryTypes[i].propertyFlags\
     \ & properties) == properties) {\n            return i;\n        }\n    }\n\n\
     \    throw std::runtime_error(\"Failed to find suitable memory type!\");\n}\n\n\
-    ///< TODO переписать Vertex и Index\nvoid createBuffer(VkDeviceSize size, VkBufferUsageFlags\
-    \ usage, VkMemoryPropertyFlags properties, VkBuffer& buffer, VkDeviceMemory& bufferMemory)\
-    \ {\n    VkBufferCreateInfo bufferInfo{};\n    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;\n\
-    \    bufferInfo.size = size;\n    bufferInfo.usage = usage;\n    bufferInfo.sharingMode\
-    \ = VK_SHARING_MODE_EXCLUSIVE;\n\n    if (vkCreateBuffer(context.device, &bufferInfo,\
+    void create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags\
+    \ properties, VkBuffer& buffer, VkDeviceMemory& buffer_memory) {\n\tVkBufferCreateInfo\
+    \ buffer_info{};\n\tbuffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;\n\
+    \tbuffer_info.size = size;\n\tbuffer_info.usage = usage;\n\tbuffer_info.sharingMode\
+    \ = VK_SHARING_MODE_EXCLUSIVE;\n\n\tif (vkCreateBuffer(context.device, &buffer_info,\
     \ nullptr, &buffer) != VK_SUCCESS) {\n        throw std::runtime_error(\"failed\
-    \ to create buffer!\");\n    }\n\n    VkMemoryRequirements memRequirements;\n\
-    \    vkGetBufferMemoryRequirements(context.device, buffer, &memRequirements);\n\
-    \n    VkMemoryAllocateInfo allocInfo{};\n    allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;\n\
-    \    allocInfo.allocationSize = memRequirements.size;\n    allocInfo.memoryTypeIndex\
-    \ = findMemoryType(memRequirements.memoryTypeBits, properties);\n\n    if (vkAllocateMemory(context.device,\
-    \ &allocInfo, nullptr, &bufferMemory) != VK_SUCCESS) {\n        throw std::runtime_error(\"\
-    failed to allocate buffer memory!\");\n    }\n\n    vkBindBufferMemory(context.device,\
-    \ buffer, bufferMemory, 0);\n}\n\nvoid createUniformBuffers(){\n\tVkDeviceSize\
-    \ bufferSize = sizeof(CameraUBO);\n\n    uniform_buffers.resize(vk_swapchain_images.size());\n\
-    \    uniform_buffers_memory.resize(vk_swapchain_images.size());\n\n    for (size_t\
-    \ i = 0; i < vk_swapchain_images.size(); i++) {\n        createBuffer(bufferSize,\n\
-    \                     VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,\n                  \
-    \   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,\n\
-    \                     uniform_buffers[i],\n                     uniform_buffers_memory[i]);\n\
-    \    }\n}\n\nbool createDescriptorSets() {\n    // 1. Создаем Layout (шаблон того,\
-    \ что мы ожидаем в шейдере)\n    VkDescriptorSetLayoutBinding uboLayoutBinding{};\n\
-    \    uboLayoutBinding.binding = 0; // Должно совпадать с layout(binding = 0) в\
-    \ шейдере\n    uboLayoutBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;\n\
-    \    uboLayoutBinding.descriptorCount = 1;\n    uboLayoutBinding.stageFlags =\
-    \ VK_SHADER_STAGE_VERTEX_BIT; // Только вершинный шейдер\n\n    VkDescriptorSetLayoutCreateInfo\
-    \ layoutInfo{};\n    layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;\n\
-    \    layoutInfo.bindingCount = 1;\n    layoutInfo.pBindings = &uboLayoutBinding;\n\
-    \n    if (vkCreateDescriptorSetLayout(context.device, &layoutInfo, nullptr, &vk_descriptor_set_layout)\
-    \ != VK_SUCCESS) {\n        std::cerr << \"Failed to create descriptor set layout!\\\
-    n\";\n        return false;\n    }\n\n    // 2. Создаем Pool (откуда будем брать\
-    \ дескрипторы)\n    VkDescriptorPoolSize poolSize{};\n    poolSize.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;\n\
-    \    poolSize.descriptorCount = static_cast<uint32_t>(vk_swapchain_images.size());\n\
-    \n    VkDescriptorPoolCreateInfo poolInfo{};\n    poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;\n\
-    \    poolInfo.poolSizeCount = 1;\n    poolInfo.pPoolSizes = &poolSize;\n    poolInfo.maxSets\
-    \ = static_cast<uint32_t>(vk_swapchain_images.size());\n\n    if (vkCreateDescriptorPool(context.device,\
-    \ &poolInfo, nullptr, &vk_scene_descriptor_pool) != VK_SUCCESS) {\n        std::cerr\
-    \ << \"Failed to create descriptor pool!\\n\";\n        return false;\n    }\n\
-    \n    // 3. Выделяем сами Descriptor Sets (по одному на каждый кадр swapchain)\n\
-    \    std::vector<VkDescriptorSetLayout> layouts(vk_swapchain_images.size(), vk_descriptor_set_layout);\n\
-    \    VkDescriptorSetAllocateInfo allocInfo{};\n    allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;\n\
-    \    allocInfo.descriptorPool = vk_scene_descriptor_pool;\n    allocInfo.descriptorSetCount\
-    \ = static_cast<uint32_t>(vk_swapchain_images.size());\n    allocInfo.pSetLayouts\
-    \ = layouts.data();\n\n    vk_descriptor_sets.resize(vk_swapchain_images.size());\n\
-    \    if (vkAllocateDescriptorSets(context.device, &allocInfo, vk_descriptor_sets.data())\
-    \ != VK_SUCCESS) {\n        std::cerr << \"Failed to allocate descriptor sets!\\\
-    n\";\n        return false;\n    }\n\n    // 4. Обновляем Descriptor Sets, указывая\
-    \ на наши конкретные VkBuffer\n    for (size_t i = 0; i < vk_swapchain_images.size();\
-    \ i++) {\n        VkDescriptorBufferInfo bufferInfo{};\n        bufferInfo.buffer\
-    \ = uniform_buffers[i];\n        bufferInfo.offset = 0;\n\t\tbufferInfo.range\
-    \ = sizeof(CameraUBO);\n\n        VkWriteDescriptorSet descriptorWrite{};\n  \
-    \      descriptorWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;\n     \
-    \   descriptorWrite.dstSet = vk_descriptor_sets[i];\n        descriptorWrite.dstBinding\
-    \ = 0;\n        descriptorWrite.dstArrayElement = 0;\n        descriptorWrite.descriptorType\
-    \ = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;\n        descriptorWrite.descriptorCount\
-    \ = 1;\n        descriptorWrite.pBufferInfo = &bufferInfo;\n\n        vkUpdateDescriptorSets(context.device,\
-    \ 1, &descriptorWrite, 0, nullptr);\n    }\n\n    return true;\n}\n\nVkFormat\
-    \ selectDepthFormat(VkPhysicalDevice physical_device) {\n\t// Prefer the original\
-    \ format and preserve stencil support in the fallback.\n\tconst VkFormat candidates[]\
-    \ = {\n\t\tVK_FORMAT_D24_UNORM_S8_UINT,\n\t\tVK_FORMAT_D32_SFLOAT_S8_UINT,\n\t\
-    };\n\n\tfor (VkFormat format : candidates) {\n\t\tVkFormatProperties properties{};\n\
+    \ to create buffer!\");\n    }\n\n\tVkMemoryRequirements mem_requirements;\n\t\
+    vkGetBufferMemoryRequirements(context.device, buffer, &mem_requirements);\n\n\t\
+    VkMemoryAllocateInfo alloc_info{};\n\talloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;\n\
+    \talloc_info.allocationSize = mem_requirements.size;\n\talloc_info.memoryTypeIndex\
+    \ = find_memory_type(mem_requirements.memoryTypeBits, properties);\n\n\tif (vkAllocateMemory(context.device,\
+    \ &alloc_info, nullptr, &buffer_memory) != VK_SUCCESS) {\n        throw std::runtime_error(\"\
+    failed to allocate buffer memory!\");\n    }\n\n\tvkBindBufferMemory(context.device,\
+    \ buffer, buffer_memory, 0);\n}\n\nvoid create_scene_resources()\n{\n\t// ---\
+    \ Буферы (по одному на кадр swapchain) ---\n\tVkDeviceSize buffer_size = sizeof(SceneUBO);\n\
+    \tuint32_t image_count = static_cast<uint32_t>(vk_swapchain_images.size());\n\t\
+    scene_uniform_buffers.resize(image_count);\n\tscene_uniform_buffers_memory.resize(image_count);\n\
+    \tfor (uint32_t i = 0; i < image_count; i++) {\n\t\tcreate_buffer(buffer_size,\n\
+    \t\t\t\t\t VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,\n\t\t\t\t\t VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT\
+    \ | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,\n\t\t\t\t\t scene_uniform_buffers[i],\n\
+    \t\t\t\t\t scene_uniform_buffers_memory[i]);\n\t}\n\n\tVkDeviceSize ssbo_size\
+    \ = sizeof(PointLight) * MAX_POINT_LIGHTS;\n\tpoint_light_buffers.resize(image_count);\n\
+    \tpoint_light_buffers_memory.resize(image_count);\n\tfor (uint32_t i = 0; i <\
+    \ image_count; i++) {\n\t\tcreate_buffer(ssbo_size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,\n\
+    \t\t\t\t\t VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,\n\
+    \t\t\t\t\t point_light_buffers[i], point_light_buffers_memory[i]);\n\t}\n\n\t\t\
+    \   // --- Descriptor Set Layout ---\n\tVkDescriptorSetLayoutBinding bindings[2];\n\
+    \n\tbindings[0].binding = 0;\n\tbindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;\n\
+    \tbindings[0].descriptorCount = 1;\n\tbindings[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT\
+    \ | VK_SHADER_STAGE_FRAGMENT_BIT;\n\n\tbindings[1].binding = 1;\n\tbindings[1].descriptorType\
+    \ = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;\n\tbindings[1].descriptorCount = 1;\n\t\
+    bindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;\n\n\tVkDescriptorSetLayoutCreateInfo\
+    \ scene_layout_info{};\n\tscene_layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;\n\
+    \tscene_layout_info.bindingCount = 2;\n\tscene_layout_info.pBindings = bindings;\n\
+    \n\tvkCreateDescriptorSetLayout(context.device, &scene_layout_info, nullptr, &scene_descriptor_set_layout);\n\
+    \n\tVkDescriptorPoolSize poolSizes[2];\n\tpoolSizes[0] = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,\
+    \ image_count};\n\tpoolSizes[1] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, image_count};\n\
+    \n\tVkDescriptorPoolCreateInfo scene_pool_info{};\n\tscene_pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;\n\
+    \tscene_pool_info.poolSizeCount = 2;\n\tscene_pool_info.pPoolSizes = poolSizes;\n\
+    \tscene_pool_info.maxSets = image_count;\n\n\tvkCreateDescriptorPool(context.device,\
+    \ &scene_pool_info, nullptr, &scene_descriptor_pool);\n\n\tstd::vector<VkDescriptorSetLayout>\
+    \ layouts(image_count, scene_descriptor_set_layout);\n\tVkDescriptorSetAllocateInfo\
+    \ alloc_info{};\n\talloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;\n\
+    \talloc_info.descriptorPool = scene_descriptor_pool;\n\talloc_info.descriptorSetCount\
+    \ = image_count;\n\talloc_info.pSetLayouts = layouts.data();\n\n\tscene_descriptor_sets.resize(image_count);\n\
+    \tvkAllocateDescriptorSets(context.device, &alloc_info, scene_descriptor_sets.data());\n\
+    \n\tfor (uint32_t i = 0; i < image_count; i++) {\n\t\tVkDescriptorBufferInfo uboInfo{scene_uniform_buffers[i],\
+    \ 0, sizeof(SceneUBO)};\n\t\tVkDescriptorBufferInfo ssboInfo{point_light_buffers[i],\
+    \ 0, ssbo_size};\n\n\t\tVkWriteDescriptorSet descriptorWrites[2];\n\n\t\tdescriptorWrites[0].sType\
+    \ = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;\n\t\tdescriptorWrites[0].dstSet =\
+    \ scene_descriptor_sets[i];\n\t\tdescriptorWrites[0].dstBinding = 0;\n\t\tdescriptorWrites[0].descriptorType\
+    \ = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;\n\t\tdescriptorWrites[0].descriptorCount\
+    \ = 1;\n\t\tdescriptorWrites[0].pBufferInfo = &uboInfo;\n\n\t\tdescriptorWrites[1].sType\
+    \ = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;\n\t\tdescriptorWrites[1].dstSet =\
+    \ scene_descriptor_sets[i];\n\t\tdescriptorWrites[1].dstBinding = 1;\n\t\tdescriptorWrites[1].descriptorType\
+    \ = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;\n\t\tdescriptorWrites[1].descriptorCount\
+    \ = 1;\n\t\tdescriptorWrites[1].pBufferInfo = &ssboInfo;\n\n\t\tvkUpdateDescriptorSets(context.device,\
+    \ 2, descriptorWrites, 0, nullptr);\n\t}\n}\n\nvoid create_model_resources()\n\
+    {\n\t// --- Буферы (по одному на слот) ---\n\tVkDeviceSize buffer_size = sizeof(ModelUBO);\n\
+    \tmodel_uniform_buffers.resize(MAX_MODEL_SLOTS);\n\tmodel_uniform_buffers_memory.resize(MAX_MODEL_SLOTS);\n\
+    \tfor (uint32_t i = 0; i < MAX_MODEL_SLOTS; i++) {\n\t\tcreate_buffer(buffer_size,\n\
+    \t\t\t\t\t VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,\n\t\t\t\t\t VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT\
+    \ | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,\n\t\t\t\t\t model_uniform_buffers[i],\n\
+    \t\t\t\t\t model_uniform_buffers_memory[i]);\n\t}\n\n\t\t   // --- Descriptor\
+    \ Set Layout ---\n\tVkDescriptorSetLayoutBinding model_binding{};\n\tmodel_binding.binding\
+    \ = 0;\n\tmodel_binding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;\n\t\
+    model_binding.descriptorCount = 1;\n\tmodel_binding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT\
+    \ | VK_SHADER_STAGE_FRAGMENT_BIT;\n\n\tVkDescriptorSetLayoutCreateInfo model_layout_info{};\n\
+    \tmodel_layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;\n\
+    \tmodel_layout_info.bindingCount = 1;\n\tmodel_layout_info.pBindings = &model_binding;\n\
+    \n\tif (vkCreateDescriptorSetLayout(context.device, &model_layout_info, nullptr,\n\
+    \t\t\t\t\t\t\t\t\t&model_descriptor_set_layout) != VK_SUCCESS) {\n\t\tstd::cerr\
+    \ << \"Failed to create model descriptor set layout!\\n\";\n\t\treturn;\n\t}\n\
+    \n\t\t   // --- Pool ---\n\tVkDescriptorPoolSize model_pool_size{};\n\tmodel_pool_size.type\
+    \ = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;\n\tmodel_pool_size.descriptorCount = MAX_MODEL_SLOTS;\n\
+    \n\tVkDescriptorPoolCreateInfo model_pool_info{};\n\tmodel_pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;\n\
+    \tmodel_pool_info.poolSizeCount = 1;\n\tmodel_pool_info.pPoolSizes = &model_pool_size;\n\
+    \tmodel_pool_info.maxSets = MAX_MODEL_SLOTS;\n\n\tif (vkCreateDescriptorPool(context.device,\
+    \ &model_pool_info, nullptr,\n\t\t\t\t\t\t\t   &model_descriptor_pool) != VK_SUCCESS)\
+    \ {\n\t\tstd::cerr << \"Failed to create model descriptor pool!\\n\";\n\t\treturn;\n\
+    \t}\n\n\t\t   // --- Выделение дескрипторов ---\n\tstd::vector<VkDescriptorSetLayout>\
+    \ layouts(MAX_MODEL_SLOTS, model_descriptor_set_layout);\n\tVkDescriptorSetAllocateInfo\
+    \ alloc_info{};\n\talloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;\n\
+    \talloc_info.descriptorPool = model_descriptor_pool;\n\talloc_info.descriptorSetCount\
+    \ = MAX_MODEL_SLOTS;\n\talloc_info.pSetLayouts = layouts.data();\n\n\tmodel_descriptor_sets.resize(MAX_MODEL_SLOTS);\n\
+    \tif (vkAllocateDescriptorSets(context.device, &alloc_info, model_descriptor_sets.data())\
+    \ != VK_SUCCESS) {\n\t\tstd::cerr << \"Failed to allocate model descriptor sets!\\\
+    n\";\n\t\treturn;\n\t}\n\n\t\t   // --- Привязка буферов ---\n\tfor (uint32_t\
+    \ i = 0; i < MAX_MODEL_SLOTS; i++) {\n\t\tVkDescriptorBufferInfo buffer_info{};\n\
+    \t\tbuffer_info.buffer = model_uniform_buffers[i];\n\t\tbuffer_info.offset = 0;\n\
+    \t\tbuffer_info.range = sizeof(ModelUBO);\n\n\t\tVkWriteDescriptorSet descriptor_write{};\n\
+    \t\tdescriptor_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;\n\t\tdescriptor_write.dstSet\
+    \ = model_descriptor_sets[i];\n\t\tdescriptor_write.dstBinding = 0;\n\t\tdescriptor_write.dstArrayElement\
+    \ = 0;\n\t\tdescriptor_write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;\n\
+    \t\tdescriptor_write.descriptorCount = 1;\n\t\tdescriptor_write.pBufferInfo =\
+    \ &buffer_info;\n\n\t\tvkUpdateDescriptorSets(context.device, 1, &descriptor_write,\
+    \ 0, nullptr);\n\t}\n}\n\nVkFormat select_depth_format(VkPhysicalDevice physical_device)\
+    \ {\n\t// Prefer the original format and preserve stencil support in the fallback.\n\
+    \tconst VkFormat candidates[] = {\n\t\tVK_FORMAT_D24_UNORM_S8_UINT,\n\t\tVK_FORMAT_D32_SFLOAT_S8_UINT,\n\
+    \t};\n\n\tfor (VkFormat format : candidates) {\n\t\tVkFormatProperties properties{};\n\
     \t\tvkGetPhysicalDeviceFormatProperties(physical_device, format, &properties);\n\
     \t\tif (properties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)\
     \ {\n\t\t\treturn format;\n\t\t}\n\t}\n\n\treturn VK_FORMAT_UNDEFINED;\n}\n\n\
@@ -582,25 +720,25 @@ files:
     \t\t.MinImageCount = swapchain_images_count,\n\t\t.ImageCount = swapchain_images_count,\n\
     \t\t.PipelineInfoMain = {\n\t\t\t.RenderPass = vk_imgui_render_pass,\n\t\t},\n\
     \t};\n\n\treturn ImGui_ImplVulkan_Init(&init);\n}\n\n// 1. Чтение файла шейдера\
-    \ в вектор байтов\nstd::vector<char> loadShader(const std::string& filename) {\n\
-    \    std::ifstream file(filename, std::ios::ate | std::ios::binary);\n    if (!file.is_open())\
-    \ {\n        throw std::runtime_error(\"Failed to open shader file: \" + filename\
-    \ + \n                                 \"\\nУбедитесь, что запускаете программу\
-    \ из правильной директории, где есть папка shaders/\");\n    }\n    size_t fileSize\
-    \ = (size_t)file.tellg();\n    std::vector<char> buffer(fileSize);\n    file.seekg(0);\n\
-    \    file.read(buffer.data(), fileSize);\n    file.close();\n    return buffer;\n\
-    }\n\n// 2. Создание VkShaderModule из прочитанных байтов\nVkShaderModule createShaderModule(const\
-    \ std::vector<char>& code) {\n    VkShaderModuleCreateInfo createInfo{};\n   \
-    \ createInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;\n    createInfo.codeSize\
-    \ = code.size();\n    createInfo.pCode = reinterpret_cast<const uint32_t*>(code.data());\n\
-    \n    VkShaderModule shaderModule;\n    if (vkCreateShaderModule(context.device,\
-    \ &createInfo, nullptr, &shaderModule) != VK_SUCCESS) {\n        throw std::runtime_error(\"\
-    Failed to create shader module!\");\n    }\n    return shaderModule;\n}\n\nbool\
-    \ createGraphicsPipeline() {\n    auto vert_shader_code = loadShader(\"shaders/scene.vert.spv\"\
-    );\n    auto frag_shader_code = loadShader(\"shaders/scene.frag.spv\");\n\n  \
-    \  VkShaderModule vert_shader_module = createShaderModule(vert_shader_code);\n\
-    \    VkShaderModule frag_shader_module = createShaderModule(frag_shader_code);\n\
-    \n    VkPipelineShaderStageCreateInfo vert_stage = {\n        .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,\n\
+    \ в вектор байтов\nstd::vector<char> load_shader(const std::string& filename)\
+    \ {\n    std::ifstream file(filename, std::ios::ate | std::ios::binary);\n   \
+    \ if (!file.is_open()) {\n        throw std::runtime_error(\"Failed to open shader\
+    \ file: \" + filename + \n                                 \"\\nУбедитесь, что\
+    \ запускаете программу из правильной директории, где есть папка shaders/\");\n\
+    \    }\n    size_t fileSize = (size_t)file.tellg();\n    std::vector<char> buffer(fileSize);\n\
+    \    file.seekg(0);\n    file.read(buffer.data(), fileSize);\n    file.close();\n\
+    \n    return buffer;\n}\n\n// 2. Создание VkShaderModule из прочитанных байтов\n\
+    VkShaderModule create_shader_module(const std::vector<char>& code) {\n\tVkShaderModuleCreateInfo\
+    \ create_info{};\n\tcreate_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;\n\
+    \tcreate_info.codeSize = code.size();\n\tcreate_info.pCode = reinterpret_cast<const\
+    \ uint32_t*>(code.data());\n\n\tVkShaderModule shader_module;\n\tif (vkCreateShaderModule(context.device,\
+    \ &create_info, nullptr, &shader_module) != VK_SUCCESS) {\n        throw std::runtime_error(\"\
+    Failed to create shader module!\");\n    }\n\treturn shader_module;\n}\n\nbool\
+    \ create_graphics_pipeline() {\n\tauto vert_shader_code = load_shader(\"shaders/scene.vert.spv\"\
+    );\n\tauto frag_shader_code = load_shader(\"shaders/scene.frag.spv\");\n\n\tVkShaderModule\
+    \ vert_shader_module = create_shader_module(vert_shader_code);\n\tVkShaderModule\
+    \ frag_shader_module = create_shader_module(frag_shader_code);\n\n    VkPipelineShaderStageCreateInfo\
+    \ vert_stage = {\n        .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,\n\
     \        .stage = VK_SHADER_STAGE_VERTEX_BIT,\n        .module = vert_shader_module,\n\
     \        .pName = \"main\",\n    };\n\n    VkPipelineShaderStageCreateInfo frag_stage\
     \ = {\n        .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,\n\
@@ -608,9 +746,10 @@ files:
     \        .pName = \"main\",\n    };\n\n    std::array<VkPipelineShaderStageCreateInfo,\
     \ 2> shader_stages = {vert_stage, frag_stage};\n\n    VkVertexInputBindingDescription\
     \ binding_desc = {\n        .binding = 0,\n        .stride = sizeof(common::Vertex),\n\
-    \        .inputRate = VK_VERTEX_INPUT_RATE_VERTEX,\n    };\n\n    std::array<VkVertexInputAttributeDescription,\
-    \ 2> attr_descs = {\n        VkVertexInputAttributeDescription{0, 0, VK_FORMAT_R32G32B32_SFLOAT,\
-    \ offsetof(common::Vertex, pos)},\n        VkVertexInputAttributeDescription{1,\
+    \        .inputRate = VK_VERTEX_INPUT_RATE_VERTEX,\n    };\n\n\tstd::array<VkVertexInputAttributeDescription,\
+    \ 3> attr_descs = {\n        VkVertexInputAttributeDescription{0, 0, VK_FORMAT_R32G32B32_SFLOAT,\
+    \ offsetof(common::Vertex, pos)},\n\t\tVkVertexInputAttributeDescription{1, 0,\
+    \ VK_FORMAT_R32G32B32_SFLOAT, offsetof(common::Vertex, normal)},\n\t\tVkVertexInputAttributeDescription{2,\
     \ 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(common::Vertex, color)},\n    };\n\n\
     \    VkPipelineVertexInputStateCreateInfo vertex_input = {\n        .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,\n\
     \        .vertexBindingDescriptionCount = 1,\n        .pVertexBindingDescriptions\
@@ -642,74 +781,103 @@ files:
     \    };\n\n    VkPipelineDynamicStateCreateInfo dynamic_state = {\n        .sType\
     \ = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,\n        .dynamicStateCount\
     \ = static_cast<uint32_t>(dynamic_states.size()),\n        .pDynamicStates = dynamic_states.data(),\n\
-    \    };\n\n\tVkPushConstantRange push_constant_range{};\n\tpush_constant_range.stageFlags\
-    \ = VK_SHADER_STAGE_VERTEX_BIT;\n\tpush_constant_range.offset = 0;\n\tpush_constant_range.size\
-    \ = sizeof(ObjectPushConstants);\n\n    VkPipelineLayoutCreateInfo pipeline_layout_info\
-    \ = {\n        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,\n     \
-    \   .setLayoutCount = 1,\n        .pSetLayouts = &vk_descriptor_set_layout,\n\t\
-    \t.pushConstantRangeCount = 1,\n\t\t.pPushConstantRanges = &push_constant_range\n\
-    \    };\n\n    if (vkCreatePipelineLayout(context.device, &pipeline_layout_info,\
-    \ nullptr, &vk_pipeline_layout) != VK_SUCCESS) {\n        std::cerr << \"Failed\
-    \ to create pipeline layout\\n\";\n        return false;\n    }\n\n    VkGraphicsPipelineCreateInfo\
-    \ pipeline_info = {\n        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,\n\
-    \        .stageCount = 2,\n        .pStages = shader_stages.data(),\n        .pVertexInputState\
-    \ = &vertex_input,\n        .pInputAssemblyState = &input_assembly,\n        .pViewportState\
-    \ = &viewport_state,\n        .pRasterizationState = &rasterizer,\n        .pMultisampleState\
-    \ = &multisampling,\n        .pDepthStencilState = &depth_stencil,\n        .pColorBlendState\
-    \ = &color_blending,\n        .pDynamicState = &dynamic_state,\n        .layout\
-    \ = vk_pipeline_layout,\n        .renderPass = context.render_pass,\n        .subpass\
-    \ = 0,\n    };\n\n    if (vkCreateGraphicsPipelines(context.device, VK_NULL_HANDLE,\
-    \ 1, &pipeline_info, nullptr, &vk_graphics_pipeline) != VK_SUCCESS) {\n      \
-    \  std::cerr << \"Failed to create graphics pipeline\\n\";\n        return false;\n\
-    \    }\n\n    vkDestroyShaderModule(context.device, vert_shader_module, nullptr);\n\
-    \    vkDestroyShaderModule(context.device, frag_shader_module, nullptr);\n\n \
-    \   return true;\n}\n\nbool initializeScene() {\n\tif (! createGraphicsPipeline())\
+    \    };\n\n\tstd::array<VkDescriptorSetLayout, 2> set_layouts = {\n\t\tscene_descriptor_set_layout,\n\
+    \t\tmodel_descriptor_set_layout\n\t};\n\n    VkPipelineLayoutCreateInfo pipeline_layout_info\
+    \ = {\n        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,\n\t\t.setLayoutCount\
+    \ = 2,\n\t\t.pSetLayouts = set_layouts.data(),\n\t\t.pushConstantRangeCount =\
+    \ 0,\n\t\t.pPushConstantRanges = nullptr\n    };\n\n    if (vkCreatePipelineLayout(context.device,\
+    \ &pipeline_layout_info, nullptr, &vk_pipeline_layout) != VK_SUCCESS) {\n    \
+    \    std::cerr << \"Failed to create pipeline layout\\n\";\n        return false;\n\
+    \    }\n\n    VkGraphicsPipelineCreateInfo pipeline_info = {\n        .sType =\
+    \ VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,\n        .stageCount = 2,\n\
+    \        .pStages = shader_stages.data(),\n        .pVertexInputState = &vertex_input,\n\
+    \        .pInputAssemblyState = &input_assembly,\n        .pViewportState = &viewport_state,\n\
+    \        .pRasterizationState = &rasterizer,\n        .pMultisampleState = &multisampling,\n\
+    \        .pDepthStencilState = &depth_stencil,\n        .pColorBlendState = &color_blending,\n\
+    \        .pDynamicState = &dynamic_state,\n        .layout = vk_pipeline_layout,\n\
+    \        .renderPass = context.render_pass,\n        .subpass = 0,\n    };\n\n\
+    \    if (vkCreateGraphicsPipelines(context.device, VK_NULL_HANDLE, 1, &pipeline_info,\
+    \ nullptr, &vk_graphics_pipeline) != VK_SUCCESS) {\n        std::cerr << \"Failed\
+    \ to create graphics pipeline\\n\";\n        return false;\n    }\n\n    vkDestroyShaderModule(context.device,\
+    \ vert_shader_module, nullptr);\n    vkDestroyShaderModule(context.device, frag_shader_module,\
+    \ nullptr);\n\n    return true;\n}\n\nbool initialize_scene() {\n\tif (! create_graphics_pipeline())\
     \ {\n\t\tstd::cerr << \"Failed to create graphics pipeline\\n\";\n\t\treturn false;\n\
-    \t}\n\n\treturn true;\n}\n\nvoid drawImGUI() {\n\tvkResetCommandBuffer(vk_imgui_command_buffer,\
-    \ 0);\n\n\tconst VkCommandBufferBeginInfo command_buffer_begin = {\n\t\t.sType\
-    \ = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,\n\t\t.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,\n\
-    \t};\n\t\n\tvkBeginCommandBuffer(vk_imgui_command_buffer, &command_buffer_begin);\n\
-    \n\tconst VkRenderPassBeginInfo render_pass_begin = {\n\t\t.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,\n\
-    \t\t.renderPass = vk_imgui_render_pass,\n\t\t.framebuffer = vk_imgui_framebuffers[vk_swapchain_current_image],\n\
+    \t}\n\n\treturn true;\n}\n\nSceneSettings current_settings;\n\nvoid drawImGUI()\
+    \ {\n\tvkResetCommandBuffer(vk_imgui_command_buffer, 0);\n\n\tconst VkCommandBufferBeginInfo\
+    \ command_buffer_begin = {\n\t\t.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,\n\
+    \t\t.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,\n\t};\n\t\n\tvkBeginCommandBuffer(vk_imgui_command_buffer,\
+    \ &command_buffer_begin);\n\n\tconst VkRenderPassBeginInfo render_pass_begin =\
+    \ {\n\t\t.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,\n\t\t.renderPass =\
+    \ vk_imgui_render_pass,\n\t\t.framebuffer = vk_imgui_framebuffers[vk_swapchain_current_image],\n\
     \t\t.renderArea = { .extent = context.swapchain_extent },\n\t};\n\n\tvkCmdBeginRenderPass(vk_imgui_command_buffer,\
     \ &render_pass_begin, VK_SUBPASS_CONTENTS_INLINE);\n\n\tImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(),\
     \ vk_imgui_command_buffer);\n\n\tvkCmdEndRenderPass(vk_imgui_command_buffer);\n\
-    \n\tvkEndCommandBuffer(vk_imgui_command_buffer);\n}\n\nvoid drawScene(const scene::Scene&\
-    \ scene, scene::MeshRegistry& mesh_registry) {\n    vkResetCommandBuffer(vk_command_buffer,\
-    \ 0);\n\n    const VkCommandBufferBeginInfo command_buffer_begin = {\n       \
-    \ .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,\n        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,\n\
-    \    };\n    vkBeginCommandBuffer(vk_command_buffer, &command_buffer_begin);\n\
-    \n    VkClearValue clear_color = {{{0.1f, 0.1f, 0.2f, 1.0f}}};\n\tVkClearValue\
-    \ clear_depth = {1.0f, 0};\n    std::array<VkClearValue, 2> clear_values = {clear_color,\
-    \ clear_depth};\n\n    const VkRenderPassBeginInfo render_pass_begin = {\n   \
-    \     .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,\n        .renderPass\
-    \ = context.render_pass, // <-- ИСПОЛЬЗУЕМ СУЩЕСТВУЮЩИЙ\n        .framebuffer\
-    \ = vk_framebuffers[vk_swapchain_current_image], // <-- ИСПОЛЬЗУЕМ СУЩЕСТВУЮЩИЙ\n\
-    \        .renderArea = { .extent = context.swapchain_extent },\n        .clearValueCount\
-    \ = static_cast<uint32_t>(clear_values.size()),\n        .pClearValues = clear_values.data(),\n\
-    \    };\n\n    vkCmdBeginRenderPass(vk_command_buffer, &render_pass_begin, VK_SUBPASS_CONTENTS_INLINE);\n\
-    \n    vkCmdBindPipeline(vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk_graphics_pipeline);\n\
-    \n    vkCmdBindDescriptorSets(vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,\n\
-    \                            vk_pipeline_layout, 0, 1,\n                     \
-    \       &vk_descriptor_sets[vk_swapchain_current_image], 0, nullptr);\n\n    VkViewport\
-    \ viewport = {\n        .x = 0.0f,\n        .y = 0.0f,\n        .width = static_cast<float>(context.swapchain_extent.width),\n\
-    \        .height = static_cast<float>(context.swapchain_extent.height),\n    \
-    \    .minDepth = 0.0f,\n        .maxDepth = 1.0f,\n    };\n    vkCmdSetViewport(vk_command_buffer,\
-    \ 0, 1, &viewport);\n\n    VkRect2D scissor = {\n        .offset = {0, 0},\n \
-    \       .extent = context.swapchain_extent,\n    };\n    vkCmdSetScissor(vk_command_buffer,\
-    \ 0, 1, &scissor);\n\n\tfor(const auto &object : scene.objects())\n\t{\n\t\tif(!\
-    \ object.visible)\n\t\t{\n\t\t\tcontinue;\n\t\t}\n\n\t\tGpuMesh &mesh = mesh_registry.get(context.allocator,\
-    \ object.mesh_type);\n\n\t\tObjectPushConstants push_constants{\n\t\t\t.model\
-    \ = object.getModelMatrix()\n\t\t};\n\n\t\tvkCmdPushConstants(vk_command_buffer,\
-    \ vk_pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push_constants), &push_constants);\n\
-    \n\t\tconst VkDeviceSize offsets[] = {0};\n\n\t\tvkCmdBindVertexBuffers(\n\t\t\
-    \tvk_command_buffer,\n\t\t\t0,\n\t\t\t1,\n\t\t\t&mesh.vertex_buffer,\n\t\t\toffsets\n\
-    \t\t);\n\n\t\tvkCmdBindIndexBuffer(\n\t\t\tvk_command_buffer,\n\t\t\tmesh.index_buffer,\n\
-    \t\t\t0,\n\t\t\tmesh.index_type\n\t\t);\n\n\t\tvkCmdDrawIndexed(\n\t\t\tvk_command_buffer,\n\
-    \t\t\tmesh.index_count,\n\t\t\t1,\n\t\t\t0,\n\t\t\t0,\n\t\t\t0\n\t\t);\n\t}\n\n\
-    \tvkCmdEndRenderPass(vk_command_buffer);\n\tvkEndCommandBuffer(vk_command_buffer);\n\
-    }\n\nbool rebuildSwapchain(uint32_t width, uint32_t height) {\n\tvkQueueWaitIdle(context.graphics_queue);\n\
-    \n\tvkb::SwapchainBuilder sb(context.physical_device, context.device, vk_surface,\n\
+    \n\tvkEndCommandBuffer(vk_imgui_command_buffer);\n}\n\nvoid update_scene_uniform_buffer(uint32_t\
+    \ current_image) {\n\tSceneUBO ubo{};\n\n\tubo.view = glm::lookAt(\n\t\tcurrent_settings.camera_pos,\n\
+    \t\tcurrent_settings.camera_target,\n\t\tglm::vec3(0.0f, 0.0f, 1.0f));\n\n\tfloat\
+    \ aspect_ratio = context.swapchain_extent.width\n\t\t\t\t\t\t / (float)context.swapchain_extent.height;\n\
+    \n\tif (current_settings.is_perspective) {\n\t\tubo.proj = glm::perspective(\n\
+    \t\t\tglm::radians(current_settings.fov_degrees),\n\t\t\taspect_ratio, 0.1f, 100.0f);\n\
+    \t} else {\n\t\tfloat h = current_settings.ortho_size;\n\t\tfloat w = h * aspect_ratio;\n\
+    \t\tubo.proj = glm::ortho(-w, w, -h, h, 0.1f, 100.0f);\n\t}\n\tubo.proj[1][1]\
+    \ *= -1.0f;\n\n\tubo.camera_pos = glm::vec4(current_settings.camera_pos, 1.0f);\n\
+    \tubo.light_dir  = glm::vec4(glm::normalize(current_settings.light_dir), 0.0f);\n\
+    \tubo.light_color = glm::vec4(\n\t\tcurrent_settings.light_color * current_settings.light_intensity,\
+    \ 0.0f);\n\tubo.ambient = glm::vec4(current_settings.ambient, 0.0f);\n\n\tvoid*\
+    \ data;\n\tvkMapMemory(context.device, scene_uniform_buffers_memory[current_image],\n\
+    \t\t\t\t0, sizeof(ubo), 0, &data);\n\tmemcpy(data, &ubo, sizeof(ubo));\n\tvkUnmapMemory(context.device,\
+    \ scene_uniform_buffers_memory[current_image]);\n\n\tubo.light_counts = glm::vec4(static_cast<float>(current_settings.point_lights.size()),\
+    \ 0.0f, 0.0f, 0.0f);\n\n\tvoid *light_data;\n\tVkDeviceSize ssbo_size = sizeof(PointLight)\
+    \ * MAX_POINT_LIGHTS;\n\tvkMapMemory(context.device, point_light_buffers_memory[current_image],\
+    \ 0, ssbo_size, 0, &light_data);\n\tif (!current_settings.point_lights.empty())\
+    \ {\n\t\tmemcpy(light_data, current_settings.point_lights.data(),\n\t\t\t   current_settings.point_lights.size()\
+    \ * sizeof(PointLight));\n\t}\n\tvkUnmapMemory(context.device, point_light_buffers_memory[current_image]);\n\
+    }\n\nvoid update_model_uniform_buffer(uint32_t slot, const glm::mat4& model_matrix)\
+    \ {\n\tModelUBO ubo{};\n\tubo.model      = model_matrix;\n\tubo.albedo     = glm::vec4(current_settings.albedo,\
+    \ 0.0f);\n\tubo.spec_color = glm::vec4(current_settings.spec_color,\n\t\t\t\t\t\
+    \t\t   current_settings.shininess);\n\n\tvoid* data;\n\tvkMapMemory(context.device,\
+    \ model_uniform_buffers_memory[slot],\n\t\t\t\t0, sizeof(ubo), 0, &data);\n\t\
+    memcpy(data, &ubo, sizeof(ubo));\n\tvkUnmapMemory(context.device, model_uniform_buffers_memory[slot]);\n\
+    }\n\nvoid draw_scene(const scene::Scene& scene, scene::MeshRegistry& mesh_registry)\
+    \ {\n\tvkResetCommandBuffer(vk_command_buffer, 0);\n\n\tconst VkCommandBufferBeginInfo\
+    \ command_buffer_begin = {\n\t\t.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,\n\
+    \t\t.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,\n\t};\n\tvkBeginCommandBuffer(vk_command_buffer,\
+    \ &command_buffer_begin);\n\n\tVkClearValue clear_color = {{{0.1f, 0.1f, 0.2f,\
+    \ 1.0f}}};\n\tVkClearValue clear_depth = {1.0f, 0};\n\tstd::array<VkClearValue,\
+    \ 2> clear_values = {clear_color, clear_depth};\n\n\tconst VkRenderPassBeginInfo\
+    \ render_pass_begin = {\n\t\t\t\t\t\t\t\t\t\t\t\t\t .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,\n\
+    \t\t\t\t\t\t\t\t\t\t\t\t\t .renderPass = context.render_pass,\n\t\t\t\t\t\t\t\t\
+    \t\t\t\t\t .framebuffer = vk_framebuffers[vk_swapchain_current_image],\n\t\t\t\
+    \t\t\t\t\t\t\t\t\t\t .renderArea = { .extent = context.swapchain_extent },\n\t\
+    \t\t\t\t\t\t\t\t\t\t\t\t .clearValueCount = static_cast<uint32_t>(clear_values.size()),\n\
+    \t\t\t\t\t\t\t\t\t\t\t\t\t .pClearValues = clear_values.data(),\n\t\t\t\t\t\t\t\
+    \t\t\t\t\t\t };\n\n\tvkCmdBeginRenderPass(vk_command_buffer, &render_pass_begin,\
+    \ VK_SUBPASS_CONTENTS_INLINE);\n\tvkCmdBindPipeline(vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,\
+    \ vk_graphics_pipeline);\n\n\t\t   // Set 0: Scene — привязываем один раз на кадр\n\
+    \tvkCmdBindDescriptorSets(vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,\n\
+    \t\t\t\t\t\t\tvk_pipeline_layout,\n\t\t\t\t\t\t\t0,    // firstSet = 0\n\t\t\t\
+    \t\t\t\t1,    // descriptorSetCount\n\t\t\t\t\t\t\t&scene_descriptor_sets[vk_swapchain_current_image],\n\
+    \t\t\t\t\t\t\t0, nullptr);\n\n\tVkViewport viewport = {\n\t\t.x = 0.0f, .y = 0.0f,\n\
+    \t\t.width = static_cast<float>(context.swapchain_extent.width),\n\t\t.height\
+    \ = static_cast<float>(context.swapchain_extent.height),\n\t\t.minDepth = 0.0f,\
+    \ .maxDepth = 1.0f,\n\t};\n\tvkCmdSetViewport(vk_command_buffer, 0, 1, &viewport);\n\
+    \n\tVkRect2D scissor = { .offset = {0, 0}, .extent = context.swapchain_extent\
+    \ };\n\tvkCmdSetScissor(vk_command_buffer, 0, 1, &scissor);\n\n\tuint32_t slot\
+    \ = 0;\n\tfor (const auto& object : scene.objects()) {\n\t\tif (!object.visible\
+    \ || slot >= MAX_MODEL_SLOTS)\n\t\t{\n\t\t\tcontinue;\n\t\t}\n\n\t\t// Обновляем\
+    \ Model UBO для этого объекта\n\t\tupdate_model_uniform_buffer(slot, object.get_model_matrix());\n\
+    \n\t\t\t   // Set 1: Model — привязываем для каждого объекта\n\t\tvkCmdBindDescriptorSets(vk_command_buffer,\
+    \ VK_PIPELINE_BIND_POINT_GRAPHICS,\n\t\t\t\t\t\t\t\tvk_pipeline_layout,\n\t\t\t\
+    \t\t\t\t\t1,    // firstSet = 1\n\t\t\t\t\t\t\t\t1,    // descriptorSetCount\n\
+    \t\t\t\t\t\t\t\t&model_descriptor_sets[slot],\n\t\t\t\t\t\t\t\t0, nullptr);\n\n\
+    \t\tGpuMesh& mesh = mesh_registry.get(context.allocator, object.mesh_type);\n\n\
+    \t\tconst VkDeviceSize offsets[] = {0};\n\t\tvkCmdBindVertexBuffers(vk_command_buffer,\
+    \ 0, 1, &mesh.vertex_buffer, offsets);\n\t\tvkCmdBindIndexBuffer(vk_command_buffer,\
+    \ mesh.index_buffer, 0, mesh.index_type);\n\t\tvkCmdDrawIndexed(vk_command_buffer,\
+    \ mesh.index_count, 1, 0, 0, 0);\n\n\t\tslot++;\n\t}\n\n\tvkCmdEndRenderPass(vk_command_buffer);\n\
+    \tvkEndCommandBuffer(vk_command_buffer);\n}\n\nbool rebuild_swapchain(uint32_t\
+    \ width, uint32_t height) {\n\tvkQueueWaitIdle(context.graphics_queue);\n\n\t\
+    vkb::SwapchainBuilder sb(context.physical_device, context.device, vk_surface,\n\
     \t                         context.graphics_queue_index, context.graphics_queue_index);\n\
     \n\tauto sb_result = sb.set_desired_extent(width, height)\n\t                \
     \   .use_default_format_selection()\n\t\t\t\t\t   .set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR)\n\
@@ -767,33 +935,19 @@ files:
     \t\t\t\t&vk_imgui_framebuffers[i]) != VK_SUCCESS) {\n\t\t\tstd::cerr << \"Failed\
     \ to create Vulkan framebuffer #\" << i << \" for ImGUI rendering\\n\";\n\t\t\t\
     return false;\n\t\t}\n\t}\n\n\tvk_swapchain_resize_require = false;\n\n\treturn\
-    \ true;\n}\n\nSceneSettings current_settings;\n\nvoid update_uniform_buffer(uint32_t\
-    \ current_image) {\n\tCameraUBO ubo{};\n\n    ///< Матрица Вида\n    ubo.view\
-    \ = glm::lookAt(current_settings.camera_pos,\n                           current_settings.camera_target,\n\
-    \                           glm::vec3(0.0f, 0.0f, 1.0f));\n\n    ///< Матрица\
-    \ Проекции\n    float aspect_ratio = context.swapchain_extent.width / (float)context.swapchain_extent.height;\n\
-    \n    if (current_settings.is_perspective) {\n        ubo.proj = glm::perspective(glm::radians(current_settings.fov_degrees),\n\
-    \                                    aspect_ratio,\n                         \
-    \           0.1f, 100.0f);\n    } else {\n\n        float ortho_height = current_settings.ortho_size;\n\
-    \        float ortho_width = ortho_height * aspect_ratio;\n        ubo.proj =\
-    \ glm::ortho(-ortho_width, ortho_width,\n                              -ortho_height,\
-    \ ortho_height,\n                              0.1f, 100.0f);\n    }\n\n    ubo.proj[1][1]\
-    \ *= -1.0f;\n\n    // Копирование в буфер (твой старый код)\n    void* data;\n\
-    \tvkMapMemory(context.device, uniform_buffers_memory[current_image], 0, sizeof(ubo),\
-    \ 0, &data);\n    memcpy(data, &ubo, sizeof(ubo));\n\tvkUnmapMemory(context.device,\
-    \ uniform_buffers_memory[current_image]);\n}\n\n} // namespace\n\nContext context;\n\
-    \nbool initialize(GLFWwindow* const window) {\n\tvkb::InstanceBuilder ib;\n\n\t\
-    auto ibr = ib.require_api_version(VK_MAKE_VERSION(1, 1, 0))\n\t\t\t\t .request_validation_layers()\n\
-    \t\t\t\t .build();\n\n\tauto vkb_instance = ibr.value();\n\tvk_instance = vkb_instance.instance;\n\
-    \tvk_api_version = vkb_instance.api_version;\n\n\tif (glfwCreateWindowSurface(vk_instance,\
-    \ window, nullptr, &vk_surface) != VK_SUCCESS) {\n\t\tconst char *message = nullptr;\n\
+    \ true;\n}\n\n} // namespace\n\nContext context;\n\nbool initialize(GLFWwindow*\
+    \ const window) {\n\tvkb::InstanceBuilder ib;\n\n\tauto ibr = ib.require_api_version(VK_MAKE_VERSION(1,\
+    \ 1, 0))\n\t\t\t\t .request_validation_layers()\n\t\t\t\t .build();\n\n\tauto\
+    \ vkb_instance = ibr.value();\n\tvk_instance = vkb_instance.instance;\n\tvk_api_version\
+    \ = vkb_instance.api_version;\n\n\tif (glfwCreateWindowSurface(vk_instance, window,\
+    \ nullptr, &vk_surface) != VK_SUCCESS) {\n\t\tconst char *message = nullptr;\n\
     \t\tglfwGetError(&message);\n\t\tstd::cerr << message << '\\n';\n\t\treturn false;\n\
     \t}\n\n\tvkb::PhysicalDeviceSelector pds(vkb_instance, vk_surface);\n\n\tauto\
     \ pds_result = pds.prefer_gpu_device_type(vkb::PreferredDeviceType::discrete)\n\
     \t\t\t\t\t\t .require_present()\n\t\t\t\t\t\t .select();\n\tif (!pds_result) {\n\
     \t\tstd::cerr << pds_result.error().message() << '\\n';\n\t\treturn false;\n\t\
     }\n\n\tauto vkb_physical_device = pds_result.value();\n\n\tvk_depth_buffer_format\
-    \ = selectDepthFormat(vkb_physical_device.physical_device);\n\tif (vk_depth_buffer_format\
+    \ = select_depth_format(vkb_physical_device.physical_device);\n\tif (vk_depth_buffer_format\
     \ == VK_FORMAT_UNDEFINED) {\n\t\tstd::cerr << \"No supported depth/stencil attachment\
     \ format found\\n\";\n\t\treturn false;\n\t}\n\n\tvkb::DeviceBuilder db(vkb_physical_device);\n\
     \n\tauto db_result = db.build();\n\tif (!db_result) {\n\t\tstd::cerr << db_result.error().message()\
@@ -891,37 +1045,42 @@ files:
     \ \"Failed to create Vulkan command pool\\n\";\n\t\treturn false;\n\t}\n\n\tconst\
     \ VkCommandBufferAllocateInfo command_buffers = {\n\t\t.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,\n\
     \t\t.commandPool = vk_command_pool,\n\t\t.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,\n\
-    \t\t.commandBufferCount = 1,\n\t};\n\n    createUniformBuffers();\n\n    if (!createDescriptorSets())\
-    \ {\n        std::cerr << \"Failed to create descriptor sets\\n\";\n        return\
-    \ false;\n    }\n\n\tif (vkAllocateCommandBuffers(context.device, &command_buffers,\
-    \ &vk_command_buffer) != VK_SUCCESS) {\n\t\tstd::cerr << \"Failed to allocate\
-    \ Vulkan command buffer\\n\";\n\t\treturn false;\n\t}\n\n\tif (!initializeScene())\
-    \ {\n\t\tstd::cerr << \"Failed to initialize Scene Vulkan rendering backend\\\
-    n\";\n\t\treturn false;\n\t}\n\n\tif (!initializeImGUI()) {\n\t\tstd::cerr <<\
-    \ \"Failed to initialize ImGUI Vulkan rendering backend\\n\";\n\t\treturn false;\n\
-    \t}\n\n\treturn true;\n}\n\nvoid shutdown() {\n\tvkQueueWaitIdle(context.graphics_queue);\n\
-    \n\tImGui_ImplVulkan_Shutdown();\n\n\tvkDestroyCommandPool(context.device, vk_imgui_command_pool,\
-    \ nullptr);\n\tfor (size_t i = 0, n = vk_imgui_framebuffers.size(); i < n; ++i)\
-    \ {\n\t\tvkDestroyFramebuffer(context.device, vk_imgui_framebuffers[i], nullptr);\n\
-    \t}\n\tvkDestroyRenderPass(context.device, vk_imgui_render_pass, nullptr);\n\t\
-    vkDestroyDescriptorPool(context.device, vk_imgui_descriptor_pool, nullptr);\n\n\
-    \tvkDestroyCommandPool(context.device, vk_command_pool, nullptr);\n\n\tvkDestroyFence(context.device,\
-    \ vk_fence_frame_in_flight, nullptr);\n\tfor (size_t i = 0, n = vk_swapchain_images.size();\
-    \ i < n; ++i) {\n\t\tvkDestroySemaphore(context.device, vk_semaphores_image_finished[i],\
-    \ nullptr);\n\t}\n\tvkDestroySemaphore(context.device, vk_semaphore_image_available,\
-    \ nullptr);\n\n\tfor (size_t i = 0, n = vk_swapchain_images.size(); i < n; ++i)\
-    \ {\n\t\tvkDestroyFramebuffer(context.device, vk_framebuffers[i], nullptr);\n\t\
-    }\n\tvkDestroyRenderPass(context.device, context.render_pass, nullptr);\n\n\t\
-    vkDestroyImageView(context.device, vk_image_view_depth_buffer, nullptr);\n\tvmaDestroyImage(context.allocator,\
-    \ vk_image_depth_buffer, vma_allocation_depth_buffer);\n\n\tfor (size_t i = 0,\
-    \ n = vk_swapchain_images.size(); i < n; ++i) {\n\t\tvkDestroyImageView(context.device,\
+    \t\t.commandBufferCount = 1,\n\t};\n\n\tcreate_scene_resources();\n\tcreate_model_resources();\n\
+    \n\tif (vkAllocateCommandBuffers(context.device, &command_buffers, &vk_command_buffer)\
+    \ != VK_SUCCESS) {\n\t\tstd::cerr << \"Failed to allocate Vulkan command buffer\\\
+    n\";\n\t\treturn false;\n\t}\n\n\tif (!initialize_scene()) {\n\t\tstd::cerr <<\
+    \ \"Failed to initialize Scene Vulkan rendering backend\\n\";\n\t\treturn false;\n\
+    \t}\n\n\tif (!initializeImGUI()) {\n\t\tstd::cerr << \"Failed to initialize ImGUI\
+    \ Vulkan rendering backend\\n\";\n\t\treturn false;\n\t}\n\n\treturn true;\n}\n\
+    \nvoid shutdown() {\n\tvkQueueWaitIdle(context.graphics_queue);\n\n\tImGui_ImplVulkan_Shutdown();\n\
+    \n\tvkDestroyCommandPool(context.device, vk_imgui_command_pool, nullptr);\n\t\
+    for (size_t i = 0, n = vk_imgui_framebuffers.size(); i < n; ++i) {\n\t\tvkDestroyFramebuffer(context.device,\
+    \ vk_imgui_framebuffers[i], nullptr);\n\t}\n\tvkDestroyRenderPass(context.device,\
+    \ vk_imgui_render_pass, nullptr);\n\tvkDestroyDescriptorPool(context.device, vk_imgui_descriptor_pool,\
+    \ nullptr);\n\n\tvkDestroyCommandPool(context.device, vk_command_pool, nullptr);\n\
+    \n\tvkDestroyFence(context.device, vk_fence_frame_in_flight, nullptr);\n\tfor\
+    \ (size_t i = 0, n = vk_swapchain_images.size(); i < n; ++i) {\n\t\tvkDestroySemaphore(context.device,\
+    \ vk_semaphores_image_finished[i], nullptr);\n\t}\n\tvkDestroySemaphore(context.device,\
+    \ vk_semaphore_image_available, nullptr);\n\n\tfor (size_t i = 0, n = vk_swapchain_images.size();\
+    \ i < n; ++i) {\n\t\tvkDestroyFramebuffer(context.device, vk_framebuffers[i],\
+    \ nullptr);\n\t}\n\tvkDestroyRenderPass(context.device, context.render_pass, nullptr);\n\
+    \n\tvkDestroyImageView(context.device, vk_image_view_depth_buffer, nullptr);\n\
+    \tvmaDestroyImage(context.allocator, vk_image_depth_buffer, vma_allocation_depth_buffer);\n\
+    \n\tfor (size_t i = 0, n = vk_swapchain_images.size(); i < n; ++i) {\n\t\tvkDestroyImageView(context.device,\
     \ vk_swapchain_image_views[i], nullptr);\n\t}\n\tvkDestroySwapchainKHR(context.device,\
-    \ vk_swapchain, nullptr);\n\n\tfor (size_t i = 0; i < vk_swapchain_images.size();\
-    \ i++) {\n\t\tvkDestroyBuffer(context.device, uniform_buffers[i], nullptr);\n\t\
-    \tvkFreeMemory(context.device, uniform_buffers_memory[i], nullptr);\n\t}\n\n\t\
-    vkDestroyDescriptorPool(context.device, vk_scene_descriptor_pool, nullptr);\n\t\
-    vkDestroyDescriptorSetLayout(context.device, vk_descriptor_set_layout, nullptr);\n\
-    \n\tvmaDestroyAllocator(context.allocator);\n\tvkDestroyDevice(context.device,\
+    \ vk_swapchain, nullptr);\n\n\t// Уничтожение ресурсов моделей\n\tfor (uint32_t\
+    \ i = 0; i < MAX_MODEL_SLOTS; i++) {\n\t\tvkDestroyBuffer(context.device, model_uniform_buffers[i],\
+    \ nullptr);\n\t\tvkFreeMemory(context.device, model_uniform_buffers_memory[i],\
+    \ nullptr);\n\t}\n\tvkDestroyDescriptorPool(context.device, model_descriptor_pool,\
+    \ nullptr);\n\tvkDestroyDescriptorSetLayout(context.device, model_descriptor_set_layout,\
+    \ nullptr);\n\n\t// Уничтожение ресурсов сцены\n\tfor (size_t i = 0; i < scene_uniform_buffers.size();\
+    \ i++) {\n\t\tvkDestroyBuffer(context.device, scene_uniform_buffers[i], nullptr);\n\
+    \t\tvkFreeMemory(context.device, scene_uniform_buffers_memory[i], nullptr);\n\t\
+    }\n\n\tfor (size_t i = 0; i < point_light_buffers.size(); i++) {\n\t\tvkDestroyBuffer(context.device,\
+    \ point_light_buffers[i], nullptr);\n\t\tvkFreeMemory(context.device, point_light_buffers_memory[i],\
+    \ nullptr);\n\t}\n\n\tvkDestroyDescriptorPool(context.device, scene_descriptor_pool,\
+    \ nullptr);\n\tvkDestroyDescriptorSetLayout(context.device, scene_descriptor_set_layout,\
+    \ nullptr);\n\n\tvmaDestroyAllocator(context.allocator);\n\tvkDestroyDevice(context.device,\
     \ nullptr);\n\n\tvkDestroySurfaceKHR(vk_instance, vk_surface, nullptr);\n\tvkDestroyInstance(vk_instance,\
     \ nullptr);\n}\n\nvoid resize(uint32_t width, uint32_t height) {\n\tif (width\
     \ == 0 || height == 0) {\n\t\treturn;\n\t}\n\n\tvk_swapchain_resize_width = width;\n\
@@ -930,17 +1089,17 @@ files:
     \ VK_TRUE, UINT64_MAX);\n\nretry_acquire:\n\tswitch (vkAcquireNextImageKHR(context.device,\
     \ vk_swapchain, UINT64_MAX,\n\t\t\t\t\t\t\t\t  vk_semaphore_image_available, VK_NULL_HANDLE,\n\
     \t\t\t\t\t\t\t\t  &vk_swapchain_current_image)) {\n\tcase VK_SUCCESS:\n\t\tbreak;\n\
-    \n\tcase VK_ERROR_OUT_OF_DATE_KHR:\n\t\trebuildSwapchain(vk_swapchain_resize_width,\
+    \n\tcase VK_ERROR_OUT_OF_DATE_KHR:\n\t\trebuild_swapchain(vk_swapchain_resize_width,\
     \ vk_swapchain_resize_height);\n\t\tgoto retry_acquire;\n\n\tcase VK_SUBOPTIMAL_KHR:\n\
     \t\tstd::cerr << \"Swapchain is suboptimal for rendering!\\n\";\n\t\tbreak;\n\n\
     \tdefault:\n\t\tstd::cerr << \"Failed to present Vulkan swapchain image\\n\";\n\
     \t\treturn {};\n\t}\n\n\tvkResetFences(context.device, 1, &vk_fence_frame_in_flight);\n\
-    \n    update_uniform_buffer(vk_swapchain_current_image);\n\n\treturn {\n\t\t.framebuffer\
-    \ = vk_framebuffers[vk_swapchain_current_image],\n\t\t.command_buffer = vk_command_buffer,\n\
-    \t};\n}\n\nvoid update_scene_settings(const SceneSettings& new_settings) {\n\t\
-    current_settings = new_settings;\n}\n\nvoid submit_and_present(const scene::Scene&\
-    \ scene, scene::MeshRegistry& mesh_registry) {\n\tdrawScene(scene, mesh_registry);\n\
-    \tdrawImGUI();\n\n\tconst VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;\n\
+    \n\tupdate_scene_uniform_buffer(vk_swapchain_current_image);\n\n\treturn {\n\t\
+    \t.framebuffer = vk_framebuffers[vk_swapchain_current_image],\n\t\t.command_buffer\
+    \ = vk_command_buffer,\n\t};\n}\n\nvoid update_scene_settings(const SceneSettings&\
+    \ new_settings) {\n\tcurrent_settings = new_settings;\n}\n\nvoid submit_and_present(const\
+    \ scene::Scene& scene, scene::MeshRegistry& mesh_registry) {\n\tdraw_scene(scene,\
+    \ mesh_registry);\n\tdrawImGUI();\n\n\tconst VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;\n\
     \tconst VkCommandBuffer command_buffers[] = {\n\t\tvk_command_buffer,\n\t\tvk_imgui_command_buffer,\n\
     \t};\n\n\tconst VkSubmitInfo submit = {\n\t\t.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,\n\
     \t\t.waitSemaphoreCount = 1,\n\t\t.pWaitSemaphores = &vk_semaphore_image_available,\n\
@@ -953,7 +1112,7 @@ files:
     \t\t.swapchainCount = 1,\n\t\t.pSwapchains = &vk_swapchain,\n\t\t.pImageIndices\
     \ = &vk_swapchain_current_image,\n\t};\n\n\tVkResult result = vkQueuePresentKHR(context.graphics_queue,\
     \ &present);\n\tif (result == VK_ERROR_OUT_OF_DATE_KHR ||\n\t    result == VK_SUBOPTIMAL_KHR\
-    \ ||\n\t    vk_swapchain_resize_require) {\n\t\trebuildSwapchain(vk_swapchain_resize_width,\
+    \ ||\n\t    vk_swapchain_resize_require) {\n\t\trebuild_swapchain(vk_swapchain_resize_width,\
     \ vk_swapchain_resize_height);\n\t} else if (result != VK_SUCCESS) {\n\t\tstd::cerr\
     \ << \"Failed to present Vulkan swapchain image\\n\";\n\t}\n}\n\n} // namespace\
     \ graphics::internal\n"
@@ -966,16 +1125,23 @@ files:
     \n\tVmaAllocator allocator;\n\n\tVkQueue graphics_queue;\n\tuint32_t graphics_queue_index;\n\
     \n\tVkFormat swapchain_format;\n\tVkExtent2D swapchain_extent;\n\n\tVkRenderPass\
     \ render_pass;\n};\n\nstruct FrameData {\n\tVkFramebuffer framebuffer;\n\tVkCommandBuffer\
-    \ command_buffer;\n};\n\nstruct SceneSettings {\n    glm::vec3 camera_pos = {2.0f,\
-    \ 2.0f, 2.0f};\n    glm::vec3 camera_target = {0.0f, 0.0f, 0.0f};\n\n    bool\
-    \ is_perspective = true; // true = Перспектива, false = Ортогональная\n    float\
-    \ fov_degrees = 45.0f; // Угол обзора для перспективы\n    float ortho_size =\
-    \ 3.0f; // Размер видимой области для ортогональной проекции\n};\n\nextern Context\
-    \ context;\n\nbool initialize(GLFWwindow* const window);\nvoid shutdown();\n\n\
-    void resize(uint32_t width, uint32_t height);\n\nvoid update_scene_settings(const\
-    \ SceneSettings& new_settings);\n\nFrameData prepare();\nvoid submit_and_present(const\
-    \ scene::Scene& scene, scene::MeshRegistry& mesh_registry);\n\n} // namespace\
-    \ graphics::internal"
+    \ command_buffer;\n};\n\nstruct PointLight\n{\n\tglm::vec3 position = {0.0f, 2.0f,\
+    \ 0.0f};\n\tfloat intensity = 1.0f;\n\tglm::vec3 color = {1.0f, 1.0f, 1.0f};\n\
+    \tfloat radius = 5.0f;\n};\n\n\nstruct SceneSettings {\n\t// Камера (было)\n\t\
+    glm::vec3 camera_pos    = {2.0f, 2.0f, 2.0f};\n\tglm::vec3 camera_target = {0.0f,\
+    \ 0.0f, 0.0f};\n\tbool is_perspective     = true;\n\tfloat fov_degrees       =\
+    \ 45.0f;\n\tfloat ortho_size        = 3.0f;\n\n\t\t   // Направленный свет (новое)\n\
+    \t\t   // Направление, КУДА светит (как луч солнца). В шейдере инвертируется.\n\
+    \tglm::vec3 light_dir       = {-0.5f, -0.3f, -1.0f};\n\tglm::vec3 light_color\
+    \     = {1.0f, 1.0f, 1.0f};\n\tfloat light_intensity     = 1.0f;\n\n\t\t   //\
+    \ Материал (новое)\n\tglm::vec3 albedo          = {0.8f, 0.8f, 0.8f};\n\tglm::vec3\
+    \ spec_color      = {1.0f, 1.0f, 1.0f};\n\tfloat shininess           = 32.0f;\n\
+    \n\t\t   // Ambient (новое)\n\tglm::vec3 ambient         = {0.1f, 0.1f, 0.1f};\n\
+    \n\tstd::vector<PointLight> point_lights;\n};\n\nextern Context context;\n\nbool\
+    \ initialize(GLFWwindow* const window);\nvoid shutdown();\n\nvoid resize(uint32_t\
+    \ width, uint32_t height);\n\nvoid update_scene_settings(const SceneSettings&\
+    \ new_settings);\n\nFrameData prepare();\nvoid submit_and_present(const scene::Scene&\
+    \ scene, scene::MeshRegistry& mesh_registry);\n\n} // namespace graphics::internal"
 - name: source/application.hpp
   content: |-
     #pragma once
@@ -984,9 +1150,11 @@ files:
     #include "source/scene/scene.hpp"
     #include "source/scene/mesh_registry.hpp"
 
+    struct GLFWwindow;
+
     namespace application {
 
-    bool initialize();
+    bool initialize(GLFWwindow* window);
     void shutdown();
 
     void update(double time);
@@ -1042,13 +1210,14 @@ files:
   content: "#pragma once\n#include <cstdint>\n#include <vector>\n\n#include \"source/common/vertex.hpp\"\
     \n\nnamespace graphics::scene{\n\nenum class MeshType{\n\tPYRAMID,\n\tCUBE\n};\n\
     \nstruct Mesh{\n\tstd::vector<common::Vertex> vertices;\n\tstd::vector<uint32_t>\
-    \ indices;\n};\n\nMesh createPyramid() noexcept;\nMesh createCube() noexcept;\n\
-    \nMesh createMesh(MeshType type) noexcept;\n\n}"
+    \ indices;\n};\n\nvoid generate_flat_normals(Mesh &mesh) noexcept;\n\nMesh create_pyramid()\
+    \ noexcept;\nMesh create_cube() noexcept;\nMesh create_mesh(MeshType type) noexcept;\n\
+    \n}"
 - name: source/scene/mesh_registry.cpp
   content: "#include \"source/scene/mesh_registry.hpp\"\n\ngraphics::GpuMesh &\ngraphics::scene::MeshRegistry::get(VmaAllocator\
     \ allocator, MeshType type)\n{\n\tauto it = _meshes.find(type);\n\tif(it != _meshes.end())\n\
     \t{\n\t\treturn it->second;\n\t}\n\n\t_meshes[type] = createGpuMesh(allocator,\
-    \ createMesh(type));\n\treturn _meshes[type];\n}\n\nvoid\ngraphics::scene::MeshRegistry::destroyAll(VmaAllocator\
+    \ create_mesh(type));\n\treturn _meshes[type];\n}\n\nvoid\ngraphics::scene::MeshRegistry::destroyAll(VmaAllocator\
     \ allocator)\n{\n\tfor(auto it = _meshes.begin(); it != _meshes.end(); ++it)\n\
     \t{\n\t\tgraphics::destroyGpuMesh(allocator, it->second);\n\t}\n}\n"
 - name: source/scene/scene.hpp
@@ -1057,14 +1226,14 @@ files:
     \n\nnamespace graphics::scene{\n\nstruct SceneObject{\n\tuint32_t id{0u};\n\t\
     std::string name;\n\tMeshType mesh_type{MeshType::PYRAMID};\n\n\tglm::vec3 position\
     \ = glm::vec3(0.0f);\n\tglm::vec3 rotation = glm::vec3(0.0f);\n\tglm::vec3 scale\
-    \ = glm::vec3(1.0f);\n\n\tbool visible = true;\n\n\tglm::mat4 getModelMatrix()\
+    \ = glm::vec3(1.0f);\n\n\tbool visible = true;\n\n\tglm::mat4 get_model_matrix()\
     \ const;\n};\n\nclass Scene{\npublic:\n\tSceneObject &addObject(MeshType type);\n\
     \tvoid removeObject(uint32_t id);\n\n\tstd::vector<SceneObject> &objects();\n\t\
     const std::vector<SceneObject> objects() const;\n\nprivate:\n\tstd::vector<SceneObject>\
     \ _objects;\n\tuint32_t _nextId = 1;\n};\n\n}"
 - name: source/scene/scene.cpp
   content: "#include <glm/gtc/matrix_transform.hpp>\n\n#include \"source/scene/scene.hpp\"\
-    \n\nglm::mat4\ngraphics::scene::SceneObject::getModelMatrix() const\n{\n\tglm::mat4\
+    \n\nglm::mat4\ngraphics::scene::SceneObject::get_model_matrix() const\n{\n\tglm::mat4\
     \ model(1.0f);\n\n\tmodel = glm::translate(model, position);\n\n\tmodel = glm::rotate(model,\
     \ rotation.z, glm::vec3(0.0f, 0.0f, 1.0f));\n\tmodel = glm::rotate(model, rotation.y,\
     \ glm::vec3(0.0f, 1.0f, 0.0f));\n\tmodel = glm::rotate(model, rotation.x, glm::vec3(1.0f,\
@@ -1079,36 +1248,50 @@ files:
     \ const\n{\n\treturn _objects;\n}\n\nstd::vector<graphics::scene::SceneObject>\
     \ &\ngraphics::scene::Scene::objects()\n{\n\treturn _objects;\n}\n"
 - name: source/scene/mesh.cpp
-  content: "#include \"source/scene/mesh.hpp\"\n\nusing namespace graphics::scene;\n\
-    \nMesh\ngraphics::scene::createPyramid() noexcept\n{\n\treturn Mesh{\n\t\t.vertices\
-    \ = {\n\t\t\t{{ 0.0f,  0.8f,  0.0f}, {1.0f, 1.0f, 1.0f}}, // 0: Вершина пирамиды\
-    \ (Белая)\n\t\t\t{{-0.5f, -0.5f,  0.5f}, {1.0f, 0.0f, 0.0f}}, // 1: Передний левый\
-    \ угол (Красный)\n\t\t\t{{ 0.5f, -0.5f,  0.5f}, {0.0f, 1.0f, 0.0f}}, // 2: Передний\
-    \ правый угол (Зеленый)\n\t\t\t{{ 0.5f, -0.5f, -0.5f}, {0.0f, 0.0f, 1.0f}}, //\
-    \ 3: Задний правый угол (Синий)\n\t\t\t{{-0.5f, -0.5f, -0.5f}, {1.0f, 1.0f, 0.0f}}\
-    \  // 4: Задний левый угол (Желтый)\n\t\t},\n\t\t.indices = {\n\t\t\t0, 1, 2,\
-    \  // Передняя грань\n\t\t\t0, 2, 3,  // Правая грань\n\t\t\t0, 3, 4,  // Задняя\
-    \ грань\n\t\t\t0, 4, 1,  // Левая грань\n\t\t\t1, 4, 3,  // Первая половина основания\n\
-    \t\t\t1, 3, 2   // Вторая половина основания\n\t\t}\n\t};\n}\n\nMesh graphics::scene::createCube()\
+  content: "#include <glm/glm.hpp>\n#include <glm/geometric.hpp>\n\n#include \"source/scene/mesh.hpp\"\
+    \n\nusing namespace graphics::scene;\n\nMesh\ngraphics::scene::create_pyramid()\
+    \ noexcept\n{\n\treturn Mesh{\n\t\t.vertices = {\n\t\t\t{{ 0.0f,  0.8f,  0.0f},\
+    \ {}, {1.0f, 1.0f, 1.0f}}, // 0: Вершина (белая)\n\t\t\t{{-0.5f, -0.5f,  0.5f},\
+    \ {}, {1.0f, 0.0f, 0.0f}}, // 1: Передний левый\n\t\t\t{{ 0.5f, -0.5f,  0.5f},\
+    \ {}, {0.0f, 1.0f, 0.0f}}, // 2: Передний правый\n\t\t\t{{ 0.5f, -0.5f, -0.5f},\
+    \ {}, {0.0f, 0.0f, 1.0f}}, // 3: Задний правый\n\t\t\t{{-0.5f, -0.5f, -0.5f},\
+    \ {}, {1.0f, 1.0f, 0.0f}}  // 4: Задний левый\n\t\t},\n\t\t.indices = {\n\t\t\t\
+    0, 2, 1,  // Передняя грань\n\t\t\t0, 3, 2,  // Правая грань\n\t\t\t0, 4, 3, \
+    \ // Задняя грань\n\t\t\t0, 1, 4,  // Левая грань\n\t\t\t1, 3, 4,  // Основание,\
+    \ часть 1\n\t\t\t1, 2, 3   // Основание, часть 2\n\t\t}\n\t};\n}\n\nMesh\ngraphics::scene::create_cube()\
     \ noexcept\n{\n\treturn Mesh{\n\t\t.vertices = {\n\t\t\t// Нижняя грань (Y = -0.5)\n\
-    \t\t\t{{-0.5f, -0.5f, -0.5f}, {1.0f, 1.0f, 1.0f}}, // 0: Нижний задний левый\n\
-    \t\t\t{{ 0.5f, -0.5f, -0.5f}, {1.0f, 0.0f, 0.0f}}, // 1: Нижний задний правый\n\
-    \t\t\t{{ 0.5f, -0.5f,  0.5f}, {0.0f, 1.0f, 0.0f}}, // 2: Нижний передний правый\n\
-    \t\t\t{{-0.5f, -0.5f,  0.5f}, {1.0f, 1.0f, 0.0f}}, // 3: Нижний передний левый\n\
-    \n\t\t\t// Верхняя грань (Y = 0.5)\n\t\t\t{{-0.5f,  0.5f, -0.5f}, {0.0f, 0.0f,\
-    \ 1.0f}}, // 4: Верхний задний левый\n\t\t\t{{ 0.5f,  0.5f, -0.5f}, {1.0f, 0.0f,\
-    \ 1.0f}}, // 5: Верхний задний правый\n\t\t\t{{ 0.5f,  0.5f,  0.5f}, {0.0f, 1.0f,\
-    \ 1.0f}}, // 6: Верхний передний правый\n\t\t\t{{-0.5f,  0.5f,  0.5f}, {1.0f,\
-    \ 1.0f, 1.0f}}  // 7: Верхний передний левый\n\t\t},\n\t\t.indices = {\n\t\t\t\
-    // Передняя грань (Z = 0.5)\n\t\t\t3, 6, 2,\n\t\t\t3, 7, 6,\n\n\t\t\t// Задняя\
-    \ грань (Z = -0.5)\n\t\t\t0, 5, 1,\n\t\t\t0, 4, 5,\n\n\t\t\t// Правая грань (X\
-    \ = 0.5)\n\t\t\t1, 6, 2,\n\t\t\t1, 5, 6,\n\n\t\t\t// Левая грань (X = -0.5)\n\t\
-    \t\t3, 4, 0,\n\t\t\t3, 7, 4,\n\n\t\t\t// Верхняя грань (Y = 0.5)\n\t\t\t4, 6,\
-    \ 5,\n\t\t\t4, 7, 6,\n\n\t\t\t// Нижняя грань (Y = -0.5)\n\t\t\t0, 2, 3,\n\t\t\
-    \t0, 1, 2\n\t\t}\n\t};\n}\n\nMesh\ngraphics::scene::createMesh(MeshType type)\
-    \ noexcept\n{\n\tif(type == MeshType::CUBE)\n\t{\n\t\treturn createCube();\n\t\
-    }\n\tif(type == MeshType::PYRAMID)\n\t{\n\t\treturn createPyramid();\n\t}\n\n\t\
-    return Mesh();\n}\n"
+    \t\t\t{{-0.5f, -0.5f, -0.5f}, {}, {1.0f, 1.0f, 1.0f}}, // 0\n\t\t\t{{ 0.5f, -0.5f,\
+    \ -0.5f}, {}, {1.0f, 0.0f, 0.0f}}, // 1\n\t\t\t{{ 0.5f, -0.5f,  0.5f}, {}, {0.0f,\
+    \ 1.0f, 0.0f}}, // 2\n\t\t\t{{-0.5f, -0.5f,  0.5f}, {}, {1.0f, 1.0f, 0.0f}}, //\
+    \ 3\n\t\t\t// Верхняя грань (Y = 0.5)\n\t\t\t{{-0.5f,  0.5f, -0.5f}, {}, {0.0f,\
+    \ 0.0f, 1.0f}}, // 4\n\t\t\t{{ 0.5f,  0.5f, -0.5f}, {}, {1.0f, 0.0f, 1.0f}}, //\
+    \ 5\n\t\t\t{{ 0.5f,  0.5f,  0.5f}, {}, {0.0f, 1.0f, 1.0f}}, // 6\n\t\t\t{{-0.5f,\
+    \  0.5f,  0.5f}, {}, {1.0f, 1.0f, 1.0f}}  // 7\n\t\t},\n\t\t.indices = {\n\t\t\
+    \t// Передняя грань (Z = +0.5)\n\t\t\t3, 6, 2,\n\t\t\t3, 7, 6,\n\t\t\t// Задняя\
+    \ грань (Z = -0.5)\n\t\t\t0, 1, 5,\n\t\t\t0, 5, 4,\n\t\t\t// Правая грань (X =\
+    \ +0.5)\n\t\t\t1, 2, 6,\n\t\t\t1, 6, 5,\n\t\t\t// Левая грань (X = -0.5)\n\t\t\
+    \t3, 0, 4,\n\t\t\t3, 4, 7,\n\t\t\t// Верхняя грань (Y = +0.5)\n\t\t\t7, 5, 6,\n\
+    \t\t\t7, 4, 5,\n\t\t\t// Нижняя грань (Y = -0.5)\n\t\t\t0, 2, 1,\n\t\t\t0, 3,\
+    \ 2\n\t\t}\n\t};\n}\n\nvoid\ngraphics::scene::generate_flat_normals(Mesh &mesh)\
+    \ noexcept\n{\n\tconst auto &src_verts = mesh.vertices;\n\tconst auto &src_indices\
+    \ = mesh.indices;\n\n\tstd::vector<graphics::common::Vertex> new_vertices;\n\t\
+    new_vertices.reserve(src_indices.size());\n\tstd::vector<uint32_t> new_indices;\n\
+    \tnew_indices.reserve(src_indices.size());\n\n\tfor(size_t i = 0; i < src_indices.size();\
+    \ i+=3)\n\t{\n\t\tconst graphics::common::Vertex &v0 = src_verts[src_indices[i]];\n\
+    \t\tconst graphics::common::Vertex &v1 = src_verts[src_indices[i+1]];\n\t\tconst\
+    \ graphics::common::Vertex &v2 = src_verts[src_indices[i+2]];\n\n\t\tglm::vec3\
+    \ p0{v0.pos[0], v0.pos[1], v0.pos[2]};\n\t\tglm::vec3 p1{v1.pos[0], v1.pos[1],\
+    \ v1.pos[2]};\n\t\tglm::vec3 p2{v2.pos[0], v2.pos[1], v2.pos[2]};\n\n\t\tglm::vec3\
+    \ normal = glm::normalize(glm::cross(p2-p0, p1 - p0));\n\t\tuint32_t base = static_cast<uint32_t>(new_vertices.size());\n\
+    \n\t\tfor(const graphics::common::Vertex *src : {&v0, &v1, &v2})\n\t\t{\n\t\t\t\
+    graphics::common::Vertex out = *src;\n\t\t\tout.normal[0] = normal.x;\n\t\t\t\
+    out.normal[1] = normal.y;\n\t\t\tout.normal[2] = normal.z;\n\t\t\tnew_vertices.push_back(out);\n\
+    \t\t}\n\n\t\tnew_indices.push_back(base);\n\t\tnew_indices.push_back(base+1);\n\
+    \t\tnew_indices.push_back(base+2);\n\t}\n\n\tmesh.vertices = std::move(new_vertices);\n\
+    \tmesh.indices = std::move(new_indices);\n}\n\nMesh\ngraphics::scene::create_mesh(MeshType\
+    \ type) noexcept\n{\n\tMesh mesh;\n\tif(type == MeshType::CUBE)\n\t{\n\t\tmesh\
+    \ = create_cube();\n\t}\n\tif(type == MeshType::PYRAMID)\n\t{\n\t\tmesh = create_pyramid();\n\
+    \t}\n\tgenerate_flat_normals(mesh);\n\n\treturn mesh;\n}\n"
 - name: source/scene/mesh_registry.hpp
   content: "#pragma once\n#include <unordered_map>\n\n#include \"source/scene/mesh.hpp\"\
     \n#include \"source/graphics/gpu_mesh.hpp\"\n\nnamespace graphics::scene{\n\n\
@@ -1116,12 +1299,5 @@ files:
     \ type);\n\tvoid destroyAll(VmaAllocator allocator);\n\nprivate:\n\tstd::unordered_map<MeshType,\
     \ GpuMesh> _meshes;\n};\n\n}"
 - name: source/common/vertex.hpp
-  content: |
-    #pragma once
-
-    namespace graphics::common{
-        struct Vertex {
-            float pos[3];
-            float color[3];
-        };
-    }
+  content: "#pragma once\n\nnamespace graphics::common{\n    struct Vertex {\n   \
+    \     float pos[3];\n\t\tfloat normal[3];\n        float color[3];\n    };\n}\n"

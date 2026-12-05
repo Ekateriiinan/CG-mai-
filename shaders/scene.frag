@@ -1,8 +1,83 @@
 #version 450
 
-layout(location = 0) in vec3 fragColor;
+layout(location = 0) in vec3 fragWorldPos;
+layout(location = 1) in vec3 fragNormal;
+layout(location = 2) in vec3 fragColor;
+
+layout(set = 0, binding = 0) uniform SceneUBO {
+    mat4 view;
+    mat4 proj;
+    vec4 camera_pos;
+    vec4 light_dir;
+    vec4 light_color;
+    vec4 ambient;
+    vec4 light_counts; // x = point light count
+} scene;
+
+layout(set = 1, binding = 0) uniform ModelUBO {
+    mat4 model;
+    vec4 albedo;
+    vec4 spec_color;
+} model;
+
+// Структура точечного источника (должна в точности совпадать с C++)
+struct PointLight {
+    vec3 position;
+    float intensity;
+    vec3 color;
+    float radius;
+};
+
+// SSBO: std430 layout, set 0, binding 1
+layout(std430, set = 0, binding = 1) buffer PointLightBuffer {
+    PointLight lights[];
+} point_lights;
+
 layout(location = 0) out vec4 outColor;
 
 void main() {
-    outColor = vec4(fragColor, 1.0);
+    vec3 N = normalize(fragNormal);
+    vec3 V = normalize(scene.camera_pos.xyz - fragWorldPos);
+
+    vec3 albedo       = model.albedo.rgb * fragColor;
+    vec3 specColor    = model.spec_color.rgb;
+    float shininess   = model.spec_color.w;
+    vec3 ambientLight = scene.ambient.rgb;
+
+    // Начинаем с Ambient
+    vec3 result = ambientLight * albedo;
+
+    // 1. Направленный свет (Directional)
+    vec3 L_dir = normalize(-scene.light_dir.xyz);
+    vec3 H_dir = normalize(L_dir + V);
+
+    float diff_dir = max(dot(N, L_dir), 0.0);
+    vec3 diffuse_dir = scene.light_color.rgb * albedo * diff_dir;
+
+    float spec_dir = pow(max(dot(N, H_dir), 0.0), shininess);
+    vec3 specular_dir = scene.light_color.rgb * specColor * spec_dir;
+
+    result += diffuse_dir + specular_dir;
+
+    // 2. Точечные источники (Point Lights)
+    uint num_point_lights = uint(scene.light_counts.x);
+    for (uint i = 0; i < num_point_lights; i++) {
+        vec3 lightVec = point_lights.lights[i].position - fragWorldPos;
+        float dist = length(lightVec);
+        vec3 L = lightVec / dist; // Нормализованное направление на свет
+        vec3 H = normalize(L + V);
+
+        // Закон обратных квадратов + epsilon, чтобы не делить на ноль
+        float attenuation = 1.0 / (dist * dist + 0.0001);
+
+        float diff = max(dot(N, L), 0.0);
+        vec3 diffuse = point_lights.lights[i].color * albedo * diff * attenuation;
+
+        float spec = pow(max(dot(N, H), 0.0), shininess);
+        vec3 specular = point_lights.lights[i].color * specColor * spec * attenuation;
+
+        result += (diffuse + specular) * point_lights.lights[i].intensity;
+    }
+
+    outColor = vec4(result, 1.0);
 }

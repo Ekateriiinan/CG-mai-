@@ -20,7 +20,7 @@ struct SceneObject{
 
 	bool visible = true;
 
-	glm::mat4 getModelMatrix() const;
+	glm::mat4 get_model_matrix() const;
 };
 
 class Scene{

@@ -16,9 +16,10 @@ struct Mesh{
 	std::vector<uint32_t> indices;
 };
 
-Mesh createPyramid() noexcept;
-Mesh createCube() noexcept;
+void generate_flat_normals(Mesh &mesh) noexcept;
 
-Mesh createMesh(MeshType type) noexcept;
+Mesh create_pyramid() noexcept;
+Mesh create_cube() noexcept;
+Mesh create_mesh(MeshType type) noexcept;
 
 }
