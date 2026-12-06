@@ -13,6 +13,11 @@ set(PROJECT_SRC
 	source/scene/mesh_registry.cpp
 
 	source/graphics/gpu_mesh.cpp
+	source/graphics/context.cpp
+	source/graphics/render_pass.cpp
+	source/graphics/pipeline.cpp
+	source/graphics/scene_renderer.cpp
+	source/graphics/imgui_renderer.cpp
 )
 
 set(PROJECT_HEADER
@@ -26,6 +31,11 @@ set(PROJECT_HEADER
 	source/scene/mesh_registry.hpp
 
 	source/graphics/gpu_mesh.hpp
+	source/graphics/context.hpp
+	source/graphics/render_pass.hpp
+	source/graphics/pipeline.hpp
+	source/graphics/scene_renderer.hpp
+	source/graphics/imgui_renderer.hpp
 )
 
 add_executable(${PROJECT_NAME} ${PROJECT_SRC} ${PROJECT_HEADER} shaders/scene.frag shaders/scene.vert)

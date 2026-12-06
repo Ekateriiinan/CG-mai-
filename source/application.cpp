@@ -42,9 +42,9 @@ bool initialize(GLFWwindow* window) {
 }
 
 void shutdown() {
-	auto& context = graphics::internal::context;
-	vkQueueWaitIdle(context.graphics_queue);
-	mesh_registry.destroyAll(context.allocator);
+	auto& ctx = graphics::internal::ctx;
+	vkQueueWaitIdle(ctx.graphics_queue);
+	mesh_registry.destroyAll(ctx.allocator);
 }
 
 // ──────────────────────────────────────────────
