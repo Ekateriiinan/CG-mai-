@@ -2,7 +2,7 @@
 
 layout(location = 0) in vec3 fragWorldPos;
 layout(location = 1) in vec3 fragNormal;
-layout(location = 2) in vec3 fragColor;
+layout(location = 2) in vec2 fragUV;
 
 layout(set = 0, binding = 0) uniform SceneUBO {
     mat4 view;
@@ -33,13 +33,15 @@ layout(std430, set = 0, binding = 1) buffer PointLightBuffer {
     PointLight lights[];
 } point_lights;
 
+layout(set = 1, binding = 1) uniform sampler2D albedoTexture;
+
 layout(location = 0) out vec4 outColor;
 
 void main() {
     vec3 N = normalize(fragNormal);
     vec3 V = normalize(scene.camera_pos.xyz - fragWorldPos);
 
-    vec3 albedo       = model.albedo.rgb * fragColor;
+    vec3 albedo = texture(albedoTexture, fragUV).rgb;
     vec3 specColor    = model.spec_color.rgb;
     float shininess   = model.spec_color.w;
     vec3 ambientLight = scene.ambient.rgb;

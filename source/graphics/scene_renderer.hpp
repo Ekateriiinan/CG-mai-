@@ -1,4 +1,6 @@
 #pragma once
+#include "source/graphics/texture.hpp"
+
 #include <vulkan/vulkan.h>
 #include <vk_mem_alloc.h>
 #include <glm/glm.hpp>
@@ -80,17 +82,23 @@ private:
 	VkDescriptorSetLayout scene_descriptor_set_layout = VK_NULL_HANDLE;
 	VkDescriptorPool scene_descriptor_pool = VK_NULL_HANDLE;
 
-	std::vector<VkBuffer> model_uniform_buffers;
-	std::vector<VkDeviceMemory> model_uniform_buffers_memory;
-	std::vector<VkDescriptorSet> model_descriptor_sets;
+	Texture albedo_texture;
+
+	VkBuffer model_dynamic_buffers;
+	VkDeviceMemory model_dynamic_memory;
+	void *model_mapped_memory;
+
+	uint32_t model_dynamic_stride = 0;
+
 	VkDescriptorSetLayout model_descriptor_set_layout = VK_NULL_HANDLE;
 	VkDescriptorPool model_descriptor_pool = VK_NULL_HANDLE;
+	VkDescriptorSet model_descriptor_set;
 
 	VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
 	VkPipeline graphics_pipeline = VK_NULL_HANDLE;
 
 	void update_scene_uniform_buffer(Context& ctx, uint32_t current_image);
-	void update_model_uniform_buffer(Context& ctx, uint32_t slot, const glm::mat4& model_matrix);
+	void update_model_uniform_buffer(uint32_t slot, const glm::mat4& model_matrix);
 };
 
 } // namespace graphics

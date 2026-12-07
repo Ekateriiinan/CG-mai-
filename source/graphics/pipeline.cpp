@@ -33,10 +33,10 @@ graphics::create_graphics_pipeline(VkDevice device, VkRenderPass render_pass, Vk
 	};
 
 	std::array<VkVertexInputAttributeDescription, 3> attr_descs = {
-																   VkVertexInputAttributeDescription{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(common::Vertex, pos)},
-																   VkVertexInputAttributeDescription{1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(common::Vertex, normal)},
-																   VkVertexInputAttributeDescription{2, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(common::Vertex, color)},
-																   };
+		VkVertexInputAttributeDescription{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(common::Vertex, pos)},
+		VkVertexInputAttributeDescription{1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(common::Vertex, normal)},
+		VkVertexInputAttributeDescription{2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(common::Vertex, uv)},
+	};
 
 	VkPipelineVertexInputStateCreateInfo vertex_input = {
 		.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,

@@ -148,6 +148,8 @@ ALLOWED_EXTENSIONS = {
     # Elixir
     ".ex",
     ".exs",
+    ".frag",
+    ".vert"
 }
 
 # Define allowed filenames for common project files that do not have extensions

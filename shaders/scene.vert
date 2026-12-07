@@ -2,7 +2,7 @@
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
-layout(location = 2) in vec3 inColor;
+layout(location = 2) in vec2 inUV;
 
 // Set 0: Scene
 layout(set = 0, binding = 0) uniform SceneUBO {
@@ -12,6 +12,7 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4 light_dir;
     vec4 light_color;
     vec4 ambient;
+    vec4 light_counts;
 } scene;
 
 // Set 1: Model
@@ -23,12 +24,12 @@ layout(set = 1, binding = 0) uniform ModelUBO {
 
 layout(location = 0) out vec3 fragWorldPos;
 layout(location = 1) out vec3 fragNormal;
-layout(location = 2) out vec3 fragColor;
+layout(location = 2) out vec2 fragUV;
 
 void main() {
     vec4 worldPos = model.model * vec4(inPosition, 1.0);
     fragWorldPos = worldPos.xyz;
     fragNormal = mat3(transpose(inverse(model.model))) * inNormal;
-    fragColor = inColor;
+    fragUV = inUV;
     gl_Position = scene.proj * scene.view * worldPos;
 }

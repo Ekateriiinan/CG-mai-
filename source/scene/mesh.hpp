@@ -17,6 +17,7 @@ struct Mesh{
 };
 
 void generate_flat_normals(Mesh &mesh) noexcept;
+void generate_uvs(Mesh& mesh) noexcept;
 
 Mesh create_pyramid() noexcept;
 Mesh create_cube() noexcept;

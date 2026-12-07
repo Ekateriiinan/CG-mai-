@@ -41,4 +41,7 @@ bool initialize(Context& ctx, GLFWwindow* window);
 void shutdown(Context& ctx);
 bool rebuild_swapchain(Context& ctx, uint32_t width, uint32_t height);
 
+VkCommandBuffer begin_single_time_commands(Context& ctx);
+void end_single_time_commands(Context &ctx, VkCommandBuffer command_buffer);
+
 }

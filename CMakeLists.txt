@@ -18,6 +18,7 @@ set(PROJECT_SRC
 	source/graphics/pipeline.cpp
 	source/graphics/scene_renderer.cpp
 	source/graphics/imgui_renderer.cpp
+	source/graphics/texture.cpp
 )
 
 set(PROJECT_HEADER
@@ -36,7 +37,14 @@ set(PROJECT_HEADER
 	source/graphics/pipeline.hpp
 	source/graphics/scene_renderer.hpp
 	source/graphics/imgui_renderer.hpp
+	source/graphics/texture.hpp
 )
+
+set(TEXTURE_SOURCES
+	${CMAKE_SOURCE_DIR}/textures/crate.png
+)
+
+set(TEXTURE_OUTPUTS)
 
 add_executable(${PROJECT_NAME} ${PROJECT_SRC} ${PROJECT_HEADER} shaders/scene.frag shaders/scene.vert)
 
@@ -91,6 +99,29 @@ endif()
 
 find_package(imgui 1.92 QUIET)
 
+FetchContent_Declare(
+	ktx
+	GIT_REPOSITORY https://github.com/KhronosGroup/KTX-Software.git
+	GIT_TAG        v4.3.2
+	GIT_SHALLOW    TRUE
+)
+
+# Минимизируем сборку — нам нужна только библиотека
+set(KTX_FEATURE_ASTC_ENCODER OFF CACHE BOOL "" FORCE)
+set(KTX_FEATURE_BASIS_ENCODER OFF CACHE BOOL "" FORCE)
+set(KTX_FEATURE_DOC OFF CACHE BOOL "" FORCE)
+set(KTX_FEATURE_TESTS OFF CACHE BOOL "" FORCE)
+set(KTX_FEATURE_LOADTEST_APPS OFF CACHE BOOL "" FORCE)
+set(KTX_FEATURE_PY OFF CACHE BOOL "" FORCE)
+
+# === ТВОИ НАСТРОЙКИ ===
+set(KTX_FEATURE_TOOLS ON CACHE BOOL "" FORCE)
+set(KTX_FEATURE_STATIC_LIBRARY ON CACHE BOOL "" FORCE)
+set(KTX_FEATURE_GL_UPLOAD OFF CACHE BOOL "" FORCE)
+set(KTX_FEATURE_VK_UPLOAD OFF CACHE BOOL "" FORCE)
+
+FetchContent_MakeAvailable(ktx)
+
 if(imgui_FOUND)
 	message(STATUS "Используем системный ImGui версии ${imgui_VERSION}")
 else()
@@ -125,6 +156,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 	Vulkan::Vulkan
 	vk-bootstrap::vk-bootstrap
 	GPUOpen::VulkanMemoryAllocator
+	ktx
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
@@ -165,6 +197,31 @@ if(GLSLC_FOUND)
 	add_custom_target(shaders DEPENDS ${_SHADER_BINARIES})
 	add_dependencies(${PROJECT_NAME} shaders)
 endif()
+
+foreach(PNG_FILE ${TEXTURE_SOURCES})
+	get_filename_component(NAME ${PNG_FILE} NAME_WE)
+	set(KTX2_FILE ${CMAKE_BINARY_DIR}/textures/${NAME}.ktx2)
+
+	add_custom_command(
+		OUTPUT ${KTX2_FILE}
+		COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/textures
+		# Используем $<TARGET_FILE:toktx> вместо поиска в системе
+		COMMAND $<TARGET_FILE:toktx> --t2 --genmipmap ${KTX2_FILE} ${PNG_FILE}
+		DEPENDS ${PNG_FILE} toktx  # ← Зависимость от таргета toktx
+		COMMENT "Converting ${NAME}.png → ${NAME}.ktx2"
+	)
+    list(APPEND TEXTURE_OUTPUTS ${KTX2_FILE})
+endforeach()
+
+add_custom_target(textures ALL DEPENDS ${TEXTURE_OUTPUTS})
+add_dependencies(${PROJECT_NAME} textures)
+
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+	COMMAND ${CMAKE_COMMAND} -E copy_directory
+	    ${CMAKE_BINARY_DIR}/textures
+		${CMAKE_CURRENT_BINARY_DIR}/textures
+		COMMENT "Copying textures to build folder"
+)
 
 add_custom_command(TARGET vulkan-starter-app POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory

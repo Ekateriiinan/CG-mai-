@@ -17,7 +17,7 @@ graphics::initialize(Context &ctx, GLFWwindow *window)
 				   .request_validation_layers()
 				   .build();
 
-	if (!ibr) {                                   // ← было пропущено
+	if (!ibr) {
 		std::cerr << ibr.error().message() << '\n';
 		return false;
 	}
@@ -261,4 +261,51 @@ bool graphics::rebuild_swapchain(Context& ctx, uint32_t width, uint32_t height) 
 		}
 	}
 	return true;
+}
+
+VkCommandBuffer
+graphics::begin_single_time_commands(Context &ctx)
+{
+	VkCommandBufferAllocateInfo alloc_info{};
+	alloc_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+	alloc_info.commandPool = ctx.command_pool;
+	alloc_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+	alloc_info.commandBufferCount = 1;
+
+	VkCommandBuffer command_buffer = VK_NULL_HANDLE;
+
+	if (vkAllocateCommandBuffers(ctx.device, &alloc_info, &command_buffer) != VK_SUCCESS) {
+		return VK_NULL_HANDLE;
+	}
+
+	VkCommandBufferBeginInfo begin_info{};
+	begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+	begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+
+	if (vkBeginCommandBuffer(command_buffer, &begin_info) != VK_SUCCESS) {
+		vkFreeCommandBuffers(ctx.device, ctx.command_pool, 1, &command_buffer);
+		return VK_NULL_HANDLE;
+	}
+
+	return command_buffer;
+}
+
+void
+graphics::end_single_time_commands(Context &ctx, VkCommandBuffer command_buffer)
+{
+	if (command_buffer == VK_NULL_HANDLE) {
+		return;
+	}
+
+	vkEndCommandBuffer(command_buffer);
+
+	VkSubmitInfo submit{};
+	submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+	submit.commandBufferCount = 1;
+	submit.pCommandBuffers = &command_buffer;
+
+	vkQueueSubmit(ctx.graphics_queue, 1, &submit, VK_NULL_HANDLE);
+	vkQueueWaitIdle(ctx.graphics_queue);
+
+	vkFreeCommandBuffers(ctx.device, ctx.command_pool, 1, &command_buffer);
 }

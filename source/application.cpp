@@ -32,6 +32,10 @@ constexpr float panel_width = 320.0f;
 bool initialize(GLFWwindow* window) {
 	app_window = window;
 
+	auto& ctx = graphics::internal::ctx;
+	mesh_registry.preload(ctx, graphics::scene::MeshType::CUBE);
+	mesh_registry.preload(ctx, graphics::scene::MeshType::PYRAMID);
+
 	editor_scene.addObject(graphics::scene::MeshType::PYRAMID);
 	auto &cube = editor_scene.addObject(graphics::scene::MeshType::CUBE);
 	cube.position = glm::vec3(-1.0, -1.0, -1.0);
@@ -44,7 +48,7 @@ bool initialize(GLFWwindow* window) {
 void shutdown() {
 	auto& ctx = graphics::internal::ctx;
 	vkQueueWaitIdle(ctx.graphics_queue);
-	mesh_registry.destroyAll(ctx.allocator);
+	mesh_registry.destroy_all(ctx.allocator);
 }
 
 // ──────────────────────────────────────────────

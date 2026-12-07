@@ -48,6 +48,11 @@ void create_buffer(VkDevice device, VkPhysicalDevice physical_device,
 	vkBindBufferMemory(device, buffer, buffer_memory, 0);
 }
 
+uint32_t align_up(uint32_t value, uint32_t alignment)
+{
+	return (value + alignment - 1) & ~(alignment - 1);
+}
+
 } // anonymous namespace
 
 bool graphics::SceneRenderer::create(Context& ctx, const RenderPass& render_pass) {
@@ -142,74 +147,135 @@ bool graphics::SceneRenderer::create(Context& ctx, const RenderPass& render_pass
 			vkUpdateDescriptorSets(ctx.device, 2, descriptor_writes, 0, nullptr);
 		}
 
-		// Model UBO buffers
-		model_uniform_buffers.resize(MAX_MODEL_SLOTS);
-		model_uniform_buffers_memory.resize(MAX_MODEL_SLOTS);
-		for (uint32_t i = 0; i < MAX_MODEL_SLOTS; i++) {
-			create_buffer(ctx.device, ctx.physical_device, sizeof(ModelUBO),
-						  VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-						  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-						  model_uniform_buffers[i], model_uniform_buffers_memory[i]);
-		}
+		// ─── Model dynamic UBO ───
 
-		// Model descriptor set layout
-		VkDescriptorSetLayoutBinding model_binding{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
-												   VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+		VkPhysicalDeviceProperties properties{};
+		vkGetPhysicalDeviceProperties(ctx.physical_device, &properties);
 
-		VkDescriptorSetLayoutCreateInfo model_layout_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-		model_layout_info.bindingCount = 1;
-		model_layout_info.pBindings = &model_binding;
+		uint32_t min_offset_alignment = properties.limits.minUniformBufferOffsetAlignment;
 
-		if (vkCreateDescriptorSetLayout(ctx.device, &model_layout_info, nullptr, &model_descriptor_set_layout) != VK_SUCCESS) {
-			std::cerr << "Failed to create model descriptor set layout!\n";
+		model_dynamic_stride = align_up(
+			static_cast<uint32_t>(sizeof(ModelUBO)),
+			min_offset_alignment
+			);
+
+		VkDeviceSize model_buffer_size =
+			static_cast<VkDeviceSize>(model_dynamic_stride) * MAX_MODEL_SLOTS;
+
+		create_buffer(ctx.device, ctx.physical_device, model_buffer_size,
+					  VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+					  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+					  model_dynamic_buffers, model_dynamic_memory);
+
+		if (vkMapMemory(ctx.device, model_dynamic_memory, 0,
+						model_buffer_size, 0, &model_mapped_memory) != VK_SUCCESS) {
+			std::cerr << "Failed to map model uniform buffer!\n";
 			return false;
 		}
 
-		// Model descriptor pool
-		VkDescriptorPoolSize model_pool_size{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, MAX_MODEL_SLOTS};
+		// ─── Текстура: ДО descriptor set ───
 
-		VkDescriptorPoolCreateInfo model_pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-		model_pool_info.poolSizeCount = 1;
-		model_pool_info.pPoolSizes = &model_pool_size;
-		model_pool_info.maxSets = MAX_MODEL_SLOTS;
-
-		if (vkCreateDescriptorPool(ctx.device, &model_pool_info, nullptr, &model_descriptor_pool) != VK_SUCCESS) {
-			std::cerr << "Failed to create model descriptor pool!\n";
+		if (!create_texture_from_ktx2(ctx, "textures/crate.ktx2", albedo_texture)) {
+			std::cerr << "Failed to create albedo texture!\n";
 			return false;
 		}
 
-		// Allocate model descriptor sets
-		std::vector<VkDescriptorSetLayout> model_layouts(MAX_MODEL_SLOTS, model_descriptor_set_layout);
-		alloc_info.descriptorPool = model_descriptor_pool;
-		alloc_info.descriptorSetCount = MAX_MODEL_SLOTS;
-		alloc_info.pSetLayouts = model_layouts.data();
+		// ─── Material descriptor set layout (2 bindings, ОДИН РАЗ) ───
 
-		model_descriptor_sets.resize(MAX_MODEL_SLOTS);
-		if (vkAllocateDescriptorSets(ctx.device, &alloc_info, model_descriptor_sets.data()) != VK_SUCCESS) {
-			std::cerr << "Failed to allocate model descriptor sets!\n";
+		VkDescriptorSetLayoutBinding material_bindings[2] = {};
+
+		material_bindings[0].binding = 0;
+		material_bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+		material_bindings[0].descriptorCount = 1;
+		material_bindings[0].stageFlags =
+			VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+		material_bindings[0].pImmutableSamplers = nullptr;
+
+		material_bindings[1].binding = 1;
+		material_bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		material_bindings[1].descriptorCount = 1;
+		material_bindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+		material_bindings[1].pImmutableSamplers = nullptr;
+
+		VkDescriptorSetLayoutCreateInfo material_layout_info{};
+		material_layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+		material_layout_info.bindingCount = 2;
+		material_layout_info.pBindings = material_bindings;
+
+		if (vkCreateDescriptorSetLayout(ctx.device, &material_layout_info,
+										nullptr, &model_descriptor_set_layout) != VK_SUCCESS) {
+			std::cerr << "Failed to create material descriptor set layout!\n";
 			return false;
 		}
 
-		// Update model descriptor sets
-		for (uint32_t i = 0; i < MAX_MODEL_SLOTS; i++) {
-			VkDescriptorBufferInfo buffer_info{model_uniform_buffers[i], 0, sizeof(ModelUBO)};
+		// ─── Material descriptor pool (2 типа, ОДИН РАЗ) ───
 
-			VkWriteDescriptorSet descriptor_write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-			descriptor_write.dstSet = model_descriptor_sets[i];
-			descriptor_write.dstBinding = 0;
-			descriptor_write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-			descriptor_write.descriptorCount = 1;
-			descriptor_write.pBufferInfo = &buffer_info;
+		VkDescriptorPoolSize material_pool_sizes[2] = {};
+		material_pool_sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+		material_pool_sizes[0].descriptorCount = 1;
+		material_pool_sizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		material_pool_sizes[1].descriptorCount = 1;
 
-			vkUpdateDescriptorSets(ctx.device, 1, &descriptor_write, 0, nullptr);
+		VkDescriptorPoolCreateInfo material_pool_info{};
+		material_pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+		material_pool_info.poolSizeCount = 2;
+		material_pool_info.pPoolSizes = material_pool_sizes;
+		material_pool_info.maxSets = 1;
+
+		if (vkCreateDescriptorPool(ctx.device, &material_pool_info,
+								   nullptr, &model_descriptor_pool) != VK_SUCCESS) {
+			std::cerr << "Failed to create material descriptor pool!\n";
+			return false;
 		}
 
-		// Pipeline layout
-		std::vector<VkDescriptorSetLayout> set_layouts = {scene_descriptor_set_layout, model_descriptor_set_layout};
+		VkDescriptorSetAllocateInfo material_alloc_info{};
+		material_alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+		material_alloc_info.descriptorPool = model_descriptor_pool;
+		material_alloc_info.descriptorSetCount = 1;
+		material_alloc_info.pSetLayouts = &model_descriptor_set_layout;
+
+		if (vkAllocateDescriptorSets(ctx.device, &material_alloc_info,
+									 &model_descriptor_set) != VK_SUCCESS) {
+			std::cerr << "Failed to allocate material descriptor set!\n";
+			return false;
+		}
+
+		VkDescriptorBufferInfo model_buffer_info{};
+		model_buffer_info.buffer = model_dynamic_buffers;
+		model_buffer_info.offset = 0;
+		model_buffer_info.range = model_dynamic_stride;
+
+		VkDescriptorImageInfo material_image_info{};
+		material_image_info.sampler = albedo_texture.sampler;
+		material_image_info.imageView = albedo_texture.image_view;
+		material_image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+		VkWriteDescriptorSet material_writes[2] = {};
+
+		material_writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		material_writes[0].dstSet = model_descriptor_set;
+		material_writes[0].dstBinding = 0;
+		material_writes[0].descriptorCount = 1;
+		material_writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+		material_writes[0].pBufferInfo = &model_buffer_info;
+
+		material_writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		material_writes[1].dstSet = model_descriptor_set;
+		material_writes[1].dstBinding = 1;
+		material_writes[1].descriptorCount = 1;
+		material_writes[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		material_writes[1].pImageInfo = &material_image_info;
+
+		vkUpdateDescriptorSets(ctx.device, 2, material_writes, 0, nullptr);
+
+		std::vector<VkDescriptorSetLayout> set_layouts = {
+			scene_descriptor_set_layout,
+			model_descriptor_set_layout
+		};
 		pipeline_layout = create_pipeline_layout(ctx.device, set_layouts);
 
-		// Graphics pipeline
-		graphics_pipeline = create_graphics_pipeline(ctx.device, render_pass.render_pass, pipeline_layout);
+		graphics_pipeline = create_graphics_pipeline(
+			ctx.device, render_pass.render_pass, pipeline_layout);
 
 	} catch (const std::exception& e) {
 		std::cerr << e.what() << '\n';
@@ -220,13 +286,26 @@ bool graphics::SceneRenderer::create(Context& ctx, const RenderPass& render_pass
 }
 
 void graphics::SceneRenderer::destroy(Context& ctx) {
+	destroy_texture(ctx, albedo_texture);
+
 	vkDestroyPipeline(ctx.device, graphics_pipeline, nullptr);
 	vkDestroyPipelineLayout(ctx.device, pipeline_layout, nullptr);
 
-	for (uint32_t i = 0; i < MAX_MODEL_SLOTS; i++) {
-		vkDestroyBuffer(ctx.device, model_uniform_buffers[i], nullptr);
-		vkFreeMemory(ctx.device, model_uniform_buffers_memory[i], nullptr);
+	if (model_mapped_memory != nullptr) {
+		vkUnmapMemory(ctx.device, model_dynamic_memory);
+		model_mapped_memory = nullptr;
 	}
+
+	if (model_dynamic_buffers != VK_NULL_HANDLE) {
+		vkDestroyBuffer(ctx.device, model_dynamic_buffers, nullptr);
+		model_dynamic_buffers = VK_NULL_HANDLE;
+	}
+
+	if (model_dynamic_memory != VK_NULL_HANDLE) {
+		vkFreeMemory(ctx.device, model_dynamic_memory, nullptr);
+		model_dynamic_memory = VK_NULL_HANDLE;
+	}
+
 	vkDestroyDescriptorPool(ctx.device, model_descriptor_pool, nullptr);
 	vkDestroyDescriptorSetLayout(ctx.device, model_descriptor_set_layout, nullptr);
 
@@ -284,16 +363,16 @@ void graphics::SceneRenderer::update_scene_uniform_buffer(Context& ctx, uint32_t
 	vkUnmapMemory(ctx.device, point_light_buffers_memory[current_image]);
 }
 
-void graphics::SceneRenderer::update_model_uniform_buffer(Context& ctx, uint32_t slot, const glm::mat4& model_matrix) {
+void graphics::SceneRenderer::update_model_uniform_buffer(uint32_t slot, const glm::mat4& model_matrix) {
 	ModelUBO ubo{};
 	ubo.model = model_matrix;
-	ubo.albedo = glm::vec4(current_settings.albedo, 0.0f);
+	ubo.albedo = glm::vec4(current_settings.albedo, 1.0f);
 	ubo.spec_color = glm::vec4(current_settings.spec_color, current_settings.shininess);
 
-	void* data;
-	vkMapMemory(ctx.device, model_uniform_buffers_memory[slot], 0, sizeof(ubo), 0, &data);
-	memcpy(data, &ubo, sizeof(ubo));
-	vkUnmapMemory(ctx.device, model_uniform_buffers_memory[slot]);
+	uint8_t* dst = static_cast<uint8_t*>(model_mapped_memory);
+	dst += static_cast<size_t>(slot) * model_dynamic_stride;
+
+	memcpy(dst, &ubo, sizeof(ubo));
 }
 
 void graphics::SceneRenderer::draw(Context& ctx, const RenderPass& render_pass,
@@ -333,16 +412,48 @@ void graphics::SceneRenderer::draw(Context& ctx, const RenderPass& render_pass,
 	for (const auto& object : scene.objects()) {
 		if (!object.visible || slot >= MAX_MODEL_SLOTS) continue;
 
-		update_model_uniform_buffer(ctx, slot, object.get_model_matrix());
+		update_model_uniform_buffer(slot, object.get_model_matrix());
 
-		vkCmdBindDescriptorSets(ctx.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-								pipeline_layout, 1, 1, &model_descriptor_sets[slot], 0, nullptr);
+		uint32_t dynamic_offset = slot * model_dynamic_stride;
 
-		GpuMesh& mesh = mesh_registry.get(ctx.allocator, object.mesh_type);
+		vkCmdBindDescriptorSets(
+			ctx.command_buffer,
+			VK_PIPELINE_BIND_POINT_GRAPHICS,
+			pipeline_layout,
+			1,
+			1,
+			&model_descriptor_set,
+			1,
+			&dynamic_offset
+			);
+
+		GpuMesh& mesh = mesh_registry.get(object.mesh_type);
+
 		VkDeviceSize offsets[] = {0};
-		vkCmdBindVertexBuffers(ctx.command_buffer, 0, 1, &mesh.vertex_buffer, offsets);
-		vkCmdBindIndexBuffer(ctx.command_buffer, mesh.index_buffer, 0, mesh.index_type);
-		vkCmdDrawIndexed(ctx.command_buffer, mesh.index_count, 1, 0, 0, 0);
+
+		vkCmdBindVertexBuffers(
+			ctx.command_buffer,
+			0,
+			1,
+			&mesh.vertex_buffer,
+			offsets
+			);
+
+		vkCmdBindIndexBuffer(
+			ctx.command_buffer,
+			mesh.index_buffer,
+			0,
+			mesh.index_type
+			);
+
+		vkCmdDrawIndexed(
+			ctx.command_buffer,
+			mesh.index_count,
+			1,
+			0,
+			0,
+			0
+			);
 
 		slot++;
 	}
