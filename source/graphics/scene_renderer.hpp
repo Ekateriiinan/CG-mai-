@@ -40,6 +40,14 @@ struct SceneSettings {
 
 	glm::vec3 ambient = {0.1f, 0.1f, 0.1f};
 	std::vector<PointLight> point_lights;
+
+	glm::vec2 shadow_area = {10.0f, 10.0f};
+	float shadow_distance=20.0f;
+	float shadow_near=1.0f;
+	float shadow_far=50.0f;
+
+	float depth_bias_constant = 1.25f;
+	float depth_bias_slope = 1.75f;
 };
 
 class SceneRenderer {
@@ -99,6 +107,23 @@ private:
 
 	void update_scene_uniform_buffer(Context& ctx, uint32_t current_image);
 	void update_model_uniform_buffer(uint32_t slot, const glm::mat4& model_matrix);
+
+	static constexpr uint32_t SHADOW_MAP_WIDTH = 2048;
+	static constexpr uint32_t SHADOW_MAP_HEIGHT = 2048;
+
+	VkFormat shadow_format = VK_FORMAT_UNDEFINED;
+
+	VkImage shadow_image = VK_NULL_HANDLE;
+	VmaAllocation shadow_allocation = VK_NULL_HANDLE;
+	VkImageView shadow_image_view = VK_NULL_HANDLE;
+	VkSampler shadow_sampler = VK_NULL_HANDLE;
+
+	VkPipeline shadow_pipeline = VK_NULL_HANDLE;
+	VkPipelineLayout shadow_pipeline_layout = VK_NULL_HANDLE;
+
+	VkImageLayout shadow_current_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+	glm::mat4 current_light_space = glm::mat4(1.0f);
 };
 
 } // namespace graphics

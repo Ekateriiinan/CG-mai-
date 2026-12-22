@@ -42,6 +42,11 @@ bool initialize(GLFWwindow* window) {
 	auto &pyramid = editor_scene.addObject(graphics::scene::MeshType::PYRAMID);
 	pyramid.position = glm::vec3(1.0, 1.0, 1.0);
 
+	auto &floor = editor_scene.addObject(graphics::scene::MeshType::CUBE);
+	floor.name = "Floor";
+	floor.position = glm::vec3(0.0f, 0.0f, -1.0f);
+	floor.scale = glm::vec3(12.0f, 12.0f, 0.2f);
+
 	return true;
 }
 
@@ -182,7 +187,9 @@ void renderSceneObjectsSection() {
 
 void renderLightingSection() {
 	if (!ImGui::CollapsingHeader("Lighting & Material", ImGuiTreeNodeFlags_DefaultOpen))
+	{
 		return;
+	}
 
 	ImGui::Text("Directional Light");
 	ImGui::Separator();
@@ -246,6 +253,65 @@ void renderLightingSection() {
 		}
 		ImGui::PopID();
 	}
+
+	ImGui::Spacing();
+	ImGui::Separator();
+	ImGui::Text("Shadow Mapping");
+	ImGui::Separator();
+
+	ImGui::DragFloat2(
+		"Ortho Area Size",
+		&scene_settings.shadow_area.x,
+		0.1f,
+		1.0f,
+		100.0f,
+		"%.1f"
+		);
+
+	ImGui::Text(
+		"Covered area: %.2f",
+		scene_settings.shadow_area.x * scene_settings.shadow_area.y
+		);
+
+	ImGui::SliderFloat(
+		"Shadow Distance",
+		&scene_settings.shadow_distance,
+		1.0f,
+		100.0f,
+		"%.1f"
+		);
+
+	ImGui::SliderFloat(
+		"Shadow Near",
+		&scene_settings.shadow_near,
+		0.1f,
+		10.0f,
+		"%.2f"
+		);
+
+	ImGui::SliderFloat(
+		"Shadow Far",
+		&scene_settings.shadow_far,
+		1.0f,
+		200.0f,
+		"%.1f"
+		);
+
+	ImGui::SliderFloat(
+		"Depth Bias Constant",
+		&scene_settings.depth_bias_constant,
+		0.0f,
+		10.0f,
+		"%.2f"
+		);
+
+	ImGui::SliderFloat(
+		"Depth Bias Slope",
+		&scene_settings.depth_bias_slope,
+		0.0f,
+		10.0f,
+		"%.2f"
+		);
 }
 
 // ──────────────────────────────────────────────

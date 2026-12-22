@@ -3,6 +3,7 @@
 layout(location = 0) in vec3 fragWorldPos;
 layout(location = 1) in vec3 fragNormal;
 layout(location = 2) in vec2 fragUV;
+layout(location = 3) in vec4 fragShadowCoord;
 
 layout(set = 0, binding = 0) uniform SceneUBO {
     mat4 view;
@@ -13,6 +14,8 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4 ambient;
     vec4 light_counts; // x = point light count
 } scene;
+
+layout(set = 0, binding = 2) uniform sampler2DShadow shadowMap;
 
 layout(set = 1, binding = 0) uniform ModelUBO {
     mat4 model;
@@ -37,6 +40,20 @@ layout(set = 1, binding = 1) uniform sampler2D albedoTexture;
 
 layout(location = 0) out vec4 outColor;
 
+float get_shadow_factor(vec4 shadow_coord) {
+    vec3 p = shadow_coord.xyz / shadow_coord.w;
+
+    p.xy = p.xy * 0.5 + 0.5;
+
+    if (p.x < 0.0 || p.x > 1.0 ||
+        p.y < 0.0 || p.y > 1.0 ||
+        p.z < 0.0 || p.z > 1.0) {
+        return 1.0;
+    }
+
+    return texture(shadowMap, p);
+}
+
 void main() {
     vec3 N = normalize(fragNormal);
     vec3 V = normalize(scene.camera_pos.xyz - fragWorldPos);
@@ -59,7 +76,8 @@ void main() {
     float spec_dir = pow(max(dot(N, H_dir), 0.0), shininess);
     vec3 specular_dir = scene.light_color.rgb * specColor * spec_dir;
 
-    result += diffuse_dir + specular_dir;
+    float shadow = get_shadow_factor(fragShadowCoord);
+    result += (diffuse_dir + specular_dir) * shadow;
 
     // 2. Точечные источники (Point Lights)
     uint num_point_lights = uint(scene.light_counts.x);

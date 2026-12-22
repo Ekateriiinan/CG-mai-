@@ -1,4 +1,5 @@
 #include <iostream>
+#include <vector>
 
 #include <VkBootstrap.h>
 #include <GLFW/glfw3.h>
@@ -8,12 +9,51 @@
 #define VMA_IMPLEMENTATION
 #include <vk_mem_alloc.h>
 
+namespace {
+
+uint32_t find_graphics_queue_family(VkPhysicalDevice physical_device, VkSurfaceKHR surface)
+{
+	uint32_t family_count = 0;
+	vkGetPhysicalDeviceQueueFamilyProperties(physical_device, &family_count, nullptr);
+
+	std::vector<VkQueueFamilyProperties> families(family_count);
+	vkGetPhysicalDeviceQueueFamilyProperties(physical_device, &family_count, families.data());
+
+	uint32_t graphics_only = UINT32_MAX;
+
+	for (uint32_t i = 0; i < family_count; ++i) {
+		if ((families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0) {
+			continue;
+		}
+
+		if (graphics_only == UINT32_MAX) {
+			graphics_only = i;
+		}
+
+		VkBool32 present_support = VK_FALSE;
+		VkResult result = vkGetPhysicalDeviceSurfaceSupportKHR(
+			physical_device,
+			i,
+			surface,
+			&present_support
+			);
+
+		if (result == VK_SUCCESS && present_support == VK_TRUE) {
+			return i;
+		}
+	}
+
+	return graphics_only;
+}
+
+} // namespace
+
 bool
 graphics::initialize(Context &ctx, GLFWwindow *window)
 {
 	vkb::InstanceBuilder ib;
 
-	auto ibr = ib.require_api_version(VK_MAKE_VERSION(1, 1, 0))
+	auto ibr = ib.require_api_version(VK_MAKE_VERSION(1, 3, 0))
 				   .request_validation_layers()
 				   .build();
 
@@ -44,32 +84,75 @@ graphics::initialize(Context &ctx, GLFWwindow *window)
 	}
 
 	auto vkb_physical_device = pds_result.value();
-	vkb::DeviceBuilder db(vkb_physical_device);
+	ctx.physical_device = vkb_physical_device.physical_device;
 
-	auto db_result = db.build();
-	if (!db_result) {
-		std::cerr << db_result.error().message() << '\n';
+	VkPhysicalDeviceProperties physical_device_properties{};
+	vkGetPhysicalDeviceProperties(ctx.physical_device, &physical_device_properties);
+
+	if (physical_device_properties.apiVersion < VK_API_VERSION_1_3) {
+		std::cerr << "Selected physical device does not support Vulkan 1.3\n";
 		return false;
 	}
 
-	auto vkb_device = db_result.value();
-
-	ctx.physical_device = vkb_device.physical_device;
-	ctx.device = vkb_device.device;
-
-	if (auto result = vkb_device.get_queue(vkb::QueueType::graphics); result) {
-		ctx.graphics_queue = result.value();
-	} else {
-		std::cerr << result.error().message() << '\n';
+	uint32_t queue_family = find_graphics_queue_family(ctx.physical_device, ctx.surface);
+	if (queue_family == UINT32_MAX) {
+		std::cerr << "Failed to find graphics queue family\n";
 		return false;
 	}
 
-	if (auto result = vkb_device.get_queue_index(vkb::QueueType::graphics); result) {
-		ctx.graphics_queue_index = result.value();
-	} else {
-		std::cerr << result.error().message() << '\n';
+	ctx.graphics_queue_index = queue_family;
+
+	// Проверяем, что устройство поддерживает dynamicRendering
+	VkPhysicalDeviceVulkan13Features supported_vk13_features{};
+	supported_vk13_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+
+	VkPhysicalDeviceFeatures2 supported_features2{};
+	supported_features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+	supported_features2.pNext = &supported_vk13_features;
+
+	vkGetPhysicalDeviceFeatures2(ctx.physical_device, &supported_features2);
+
+	if (!supported_vk13_features.dynamicRendering) {
+		std::cerr << "Physical device does not support dynamicRendering\n";
 		return false;
 	}
+
+	// Создаём логическое устройство вручную
+	float queue_priority = 1.0f;
+
+	VkDeviceQueueCreateInfo queue_create_info{};
+	queue_create_info.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+	queue_create_info.queueFamilyIndex = queue_family;
+	queue_create_info.queueCount = 1;
+	queue_create_info.pQueuePriorities = &queue_priority;
+
+	VkPhysicalDeviceVulkan13Features enabled_vk13_features{};
+	enabled_vk13_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+	enabled_vk13_features.dynamicRendering = VK_TRUE;
+
+	const char* device_extensions[] = {
+		VK_KHR_SWAPCHAIN_EXTENSION_NAME
+	};
+
+	VkDeviceCreateInfo device_create_info{};
+	device_create_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+	device_create_info.queueCreateInfoCount = 1;
+	device_create_info.pQueueCreateInfos = &queue_create_info;
+	device_create_info.enabledExtensionCount = 1;
+	device_create_info.ppEnabledExtensionNames = device_extensions;
+	device_create_info.pNext = &enabled_vk13_features;
+
+	if (vkCreateDevice(
+			ctx.physical_device,
+			&device_create_info,
+			nullptr,
+			&ctx.device
+			) != VK_SUCCESS) {
+		std::cerr << "Failed to create logical device with dynamicRendering\n";
+		return false;
+	}
+
+	vkGetDeviceQueue(ctx.device, queue_family, 0, &ctx.graphics_queue);
 
 	const VmaAllocatorCreateInfo allocator = {
 		.physicalDevice = ctx.physical_device,
@@ -83,8 +166,7 @@ graphics::initialize(Context &ctx, GLFWwindow *window)
 		return false;
 	}
 
-	vkb::SwapchainBuilder sb(vkb_device);
-
+	vkb::SwapchainBuilder sb(ctx.physical_device, ctx.device, ctx.surface);
 	auto sb_result = sb.use_default_format_selection()
 						 .set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR)
 						 .use_default_image_usage_flags()

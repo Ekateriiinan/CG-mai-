@@ -53,6 +53,160 @@ uint32_t align_up(uint32_t value, uint32_t alignment)
 	return (value + alignment - 1) & ~(alignment - 1);
 }
 
+struct ShadowFormatInfo {
+	VkFormat format = VK_FORMAT_UNDEFINED;
+	bool supports_linear = false;
+};
+
+ShadowFormatInfo select_shadow_depth_format(VkPhysicalDevice physical_device)
+{
+	const VkFormat candidates[] = {
+		VK_FORMAT_D32_SFLOAT,
+		VK_FORMAT_D16_UNORM,
+	};
+
+	const VkFormatFeatureFlags required =
+		VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT |
+		VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+
+	for (VkFormat format : candidates) {
+		VkFormatProperties properties{};
+		vkGetPhysicalDeviceFormatProperties(physical_device, format, &properties);
+
+		if ((properties.optimalTilingFeatures & required) == required) {
+			bool supports_linear =
+				(properties.optimalTilingFeatures &
+				 VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) ==
+				VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+
+			return {format, supports_linear};
+		}
+	}
+
+	return {};
+}
+
+glm::mat4 compute_light_space_matrix(const graphics::SceneSettings& settings)
+{
+	glm::vec3 dir = glm::vec3(0.0f, 0.0f, -1.0f);
+
+	if (glm::length(settings.light_dir) > 1e-6f) {
+		dir = glm::normalize(settings.light_dir);
+	}
+
+	glm::vec3 target = glm::vec3(0.0f);
+
+	glm::vec3 eye = target - dir * settings.shadow_distance;
+
+	glm::vec3 up = glm::vec3(0.0f, 0.0f, 1.0f);
+
+	if (glm::abs(glm::dot(dir, up)) > 0.99f) {
+		up = glm::vec3(0.0f, 1.0f, 0.0f);
+	}
+
+	glm::mat4 view = glm::lookAt(eye, target, up);
+
+	float w = glm::max(0.1f, settings.shadow_area.x * 0.5f);
+	float h = glm::max(0.1f, settings.shadow_area.y * 0.5f);
+
+	float near_plane = settings.shadow_near;
+	float far_plane = settings.shadow_far;
+
+	if (far_plane <= near_plane + 0.1f) {
+		far_plane = near_plane + 0.1f;
+	}
+
+	glm::mat4 proj = glm::ortho(
+		-w, w,
+		-h, h,
+		near_plane,
+		far_plane
+		);
+
+	return proj * view;
+}
+
+void transition_shadow_image(
+	VkCommandBuffer cmd,
+	VkImage image,
+	VkImageLayout old_layout,
+	VkImageLayout new_layout
+	) {
+	VkImageMemoryBarrier barrier{};
+	barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+	barrier.oldLayout = old_layout;
+	barrier.newLayout = new_layout;
+	barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	barrier.image = image;
+
+	barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+	barrier.subresourceRange.baseMipLevel = 0;
+	barrier.subresourceRange.levelCount = 1;
+	barrier.subresourceRange.baseArrayLayer = 0;
+	barrier.subresourceRange.layerCount = 1;
+
+	VkPipelineStageFlags src_stage;
+	VkPipelineStageFlags dst_stage;
+
+	if (old_layout == VK_IMAGE_LAYOUT_UNDEFINED &&
+		new_layout == VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL) {
+
+		barrier.srcAccessMask = 0;
+		barrier.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+
+		src_stage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+		dst_stage =
+			VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+			VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+
+	} else if (old_layout == VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL &&
+			 new_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
+
+		barrier.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+		barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+
+		src_stage =
+			VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+			VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+
+		dst_stage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+
+	} else if (old_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
+			 new_layout == VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL) {
+
+		barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+		barrier.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+
+		src_stage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+		dst_stage =
+			VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+			VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+
+	} else {
+		barrier.srcAccessMask = 0;
+		barrier.dstAccessMask = 0;
+
+		src_stage = VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT;
+		dst_stage = VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT;
+	}
+
+	vkCmdPipelineBarrier(
+		cmd,
+		src_stage,
+		dst_stage,
+		0,
+		0, nullptr,
+		0, nullptr,
+		1, &barrier
+		);
+}
+
+struct ShadowPushConstants {
+	glm::mat4 light_space;
+	glm::mat4 model;
+};
+
 } // anonymous namespace
 
 bool graphics::SceneRenderer::create(Context& ctx, const RenderPass& render_pass) {
@@ -79,15 +233,142 @@ bool graphics::SceneRenderer::create(Context& ctx, const RenderPass& render_pass
 						  point_light_buffers[i], point_light_buffers_memory[i]);
 		}
 
-		// Scene descriptor set layout
-		VkDescriptorSetLayoutBinding bindings[2];
-		bindings[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
-					   VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-		bindings[1] = {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
-					   VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+		// ─── Shadow map resources ───
+		ShadowFormatInfo shadow_format_info = select_shadow_depth_format(ctx.physical_device);
 
-		VkDescriptorSetLayoutCreateInfo layout_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-		layout_info.bindingCount = 2;
+		if (shadow_format_info.format == VK_FORMAT_UNDEFINED) {
+			std::cerr << "Failed to find supported shadow depth format\n";
+			return false;
+		}
+
+		shadow_format = shadow_format_info.format;
+
+		VkImageCreateInfo shadow_image_info{};
+		shadow_image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+		shadow_image_info.imageType = VK_IMAGE_TYPE_2D;
+		shadow_image_info.format = shadow_format;
+		shadow_image_info.extent = {
+			SHADOW_MAP_WIDTH,
+			SHADOW_MAP_HEIGHT,
+			1
+		};
+		shadow_image_info.mipLevels = 1;
+		shadow_image_info.arrayLayers = 1;
+		shadow_image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+		shadow_image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+		shadow_image_info.usage =
+			VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+			VK_IMAGE_USAGE_SAMPLED_BIT;
+		shadow_image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+		shadow_image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+		VmaAllocationCreateInfo shadow_allocation_info{};
+		shadow_allocation_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+
+		if (vmaCreateImage(
+				ctx.allocator,
+				&shadow_image_info,
+				&shadow_allocation_info,
+				&shadow_image,
+				&shadow_allocation,
+				nullptr
+				) != VK_SUCCESS) {
+			std::cerr << "Failed to create shadow map image\n";
+			return false;
+		}
+
+		VkImageViewCreateInfo shadow_view_info{};
+		shadow_view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+		shadow_view_info.image = shadow_image;
+		shadow_view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+		shadow_view_info.format = shadow_format;
+		shadow_view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+		shadow_view_info.subresourceRange.baseMipLevel = 0;
+		shadow_view_info.subresourceRange.levelCount = 1;
+		shadow_view_info.subresourceRange.baseArrayLayer = 0;
+		shadow_view_info.subresourceRange.layerCount = 1;
+
+		if (vkCreateImageView(
+				ctx.device,
+				&shadow_view_info,
+				nullptr,
+				&shadow_image_view
+				) != VK_SUCCESS) {
+			std::cerr << "Failed to create shadow map image view\n";
+			return false;
+		}
+
+		VkSamplerCreateInfo shadow_sampler_info{};
+		shadow_sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+
+		shadow_sampler_info.magFilter =
+			shadow_format_info.supports_linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+		shadow_sampler_info.minFilter =
+			shadow_format_info.supports_linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+
+		shadow_sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+
+		shadow_sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+		shadow_sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+		shadow_sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+
+		shadow_sampler_info.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+
+		shadow_sampler_info.anisotropyEnable = VK_FALSE;
+		shadow_sampler_info.maxAnisotropy = 1.0f;
+
+		shadow_sampler_info.compareEnable = VK_TRUE;
+		shadow_sampler_info.compareOp = VK_COMPARE_OP_LESS;
+
+		shadow_sampler_info.unnormalizedCoordinates = VK_FALSE;
+
+		shadow_sampler_info.mipLodBias = 0.0f;
+		shadow_sampler_info.minLod = 0.0f;
+		shadow_sampler_info.maxLod = 1.0f;
+
+		if (vkCreateSampler(
+				ctx.device,
+				&shadow_sampler_info,
+				nullptr,
+				&shadow_sampler
+				) != VK_SUCCESS) {
+			std::cerr << "Failed to create shadow sampler\n";
+			return false;
+		}
+
+		shadow_current_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+		VkDescriptorSetLayoutBinding bindings[3]{};
+
+		bindings[0] = {
+			0,
+			VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+			1,
+			VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+			nullptr
+		};
+
+		bindings[1] = {
+			1,
+			VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+			1,
+			VK_SHADER_STAGE_FRAGMENT_BIT,
+			nullptr
+		};
+
+		bindings[2] = {
+			2,
+			VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+			1,
+			VK_SHADER_STAGE_FRAGMENT_BIT,
+			nullptr
+		};
+
+		VkDescriptorSetLayoutCreateInfo layout_info{
+			VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO
+		};
+
+		layout_info.bindingCount = 3;
 		layout_info.pBindings = bindings;
 
 		if (vkCreateDescriptorSetLayout(ctx.device, &layout_info, nullptr, &scene_descriptor_set_layout) != VK_SUCCESS) {
@@ -96,13 +377,17 @@ bool graphics::SceneRenderer::create(Context& ctx, const RenderPass& render_pass
 		}
 
 		// Scene descriptor pool
-		VkDescriptorPoolSize pool_sizes[2] = {
+		VkDescriptorPoolSize pool_sizes[3] = {
 			{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, image_count},
-			{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, image_count}
+			{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, image_count},
+			{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, image_count}
 		};
 
-		VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-		pool_info.poolSizeCount = 2;
+		VkDescriptorPoolCreateInfo pool_info{
+			VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO
+		};
+
+		pool_info.poolSizeCount = 3;
 		pool_info.pPoolSizes = pool_sizes;
 		pool_info.maxSets = image_count;
 
@@ -124,27 +409,42 @@ bool graphics::SceneRenderer::create(Context& ctx, const RenderPass& render_pass
 			return false;
 		}
 
+		VkDescriptorImageInfo shadow_image_descriptor_info{};
+		shadow_image_descriptor_info.sampler = shadow_sampler;
+		shadow_image_descriptor_info.imageView = shadow_image_view;
+		shadow_image_descriptor_info.imageLayout =
+			VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
 		// Update scene descriptor sets
 		for (uint32_t i = 0; i < image_count; i++) {
 			VkDescriptorBufferInfo ubo_info{scene_uniform_buffers[i], 0, sizeof(SceneUBO)};
 			VkDescriptorBufferInfo ssbo_info{point_light_buffers[i], 0, sizeof(PointLight) * MAX_POINT_LIGHTS};
 
-			VkWriteDescriptorSet descriptor_writes[2];
-			descriptor_writes[0] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+			VkWriteDescriptorSet descriptor_writes[3]{};
+
+			descriptor_writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 			descriptor_writes[0].dstSet = scene_descriptor_sets[i];
 			descriptor_writes[0].dstBinding = 0;
 			descriptor_writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 			descriptor_writes[0].descriptorCount = 1;
 			descriptor_writes[0].pBufferInfo = &ubo_info;
 
-			descriptor_writes[1] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+			descriptor_writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 			descriptor_writes[1].dstSet = scene_descriptor_sets[i];
 			descriptor_writes[1].dstBinding = 1;
 			descriptor_writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 			descriptor_writes[1].descriptorCount = 1;
 			descriptor_writes[1].pBufferInfo = &ssbo_info;
 
-			vkUpdateDescriptorSets(ctx.device, 2, descriptor_writes, 0, nullptr);
+			descriptor_writes[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+			descriptor_writes[2].dstSet = scene_descriptor_sets[i];
+			descriptor_writes[2].dstBinding = 2;
+			descriptor_writes[2].descriptorType =
+				VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+			descriptor_writes[2].descriptorCount = 1;
+			descriptor_writes[2].pImageInfo = &shadow_image_descriptor_info;
+
+			vkUpdateDescriptorSets(ctx.device, 3, descriptor_writes, 0, nullptr);
 		}
 
 		// ─── Model dynamic UBO ───
@@ -172,8 +472,6 @@ bool graphics::SceneRenderer::create(Context& ctx, const RenderPass& render_pass
 			std::cerr << "Failed to map model uniform buffer!\n";
 			return false;
 		}
-
-		// ─── Текстура: ДО descriptor set ───
 
 		if (!create_texture_from_ktx2(ctx, "textures/crate.ktx2", albedo_texture)) {
 			std::cerr << "Failed to create albedo texture!\n";
@@ -272,10 +570,28 @@ bool graphics::SceneRenderer::create(Context& ctx, const RenderPass& render_pass
 			scene_descriptor_set_layout,
 			model_descriptor_set_layout
 		};
+
 		pipeline_layout = create_pipeline_layout(ctx.device, set_layouts);
 
 		graphics_pipeline = create_graphics_pipeline(
 			ctx.device, render_pass.render_pass, pipeline_layout);
+
+		shadow_pipeline_layout = create_shadow_pipeline_layout(ctx.device);
+		if (shadow_pipeline_layout == VK_NULL_HANDLE) {
+			std::cerr << "Failed to create shadow pipeline layout\n";
+			return false;
+		}
+
+		shadow_pipeline = create_shadow_pipeline(
+			ctx.device,
+			shadow_pipeline_layout,
+			shadow_format
+			);
+
+		if (shadow_pipeline == VK_NULL_HANDLE) {
+			std::cerr << "Failed to create shadow pipeline\n";
+			return false;
+		}
 
 	} catch (const std::exception& e) {
 		std::cerr << e.what() << '\n';
@@ -286,6 +602,36 @@ bool graphics::SceneRenderer::create(Context& ctx, const RenderPass& render_pass
 }
 
 void graphics::SceneRenderer::destroy(Context& ctx) {
+	vkDeviceWaitIdle(ctx.device);
+
+	if (shadow_pipeline != VK_NULL_HANDLE) {
+		vkDestroyPipeline(ctx.device, shadow_pipeline, nullptr);
+		shadow_pipeline = VK_NULL_HANDLE;
+	}
+
+	if (shadow_pipeline_layout != VK_NULL_HANDLE) {
+		vkDestroyPipelineLayout(ctx.device, shadow_pipeline_layout, nullptr);
+		shadow_pipeline_layout = VK_NULL_HANDLE;
+	}
+
+	if (shadow_sampler != VK_NULL_HANDLE) {
+		vkDestroySampler(ctx.device, shadow_sampler, nullptr);
+		shadow_sampler = VK_NULL_HANDLE;
+	}
+
+	if (shadow_image_view != VK_NULL_HANDLE) {
+		vkDestroyImageView(ctx.device, shadow_image_view, nullptr);
+		shadow_image_view = VK_NULL_HANDLE;
+	}
+
+	if (shadow_image != VK_NULL_HANDLE) {
+		vmaDestroyImage(ctx.allocator, shadow_image, shadow_allocation);
+		shadow_image = VK_NULL_HANDLE;
+		shadow_allocation = VK_NULL_HANDLE;
+	}
+
+	shadow_current_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+
 	destroy_texture(ctx, albedo_texture);
 
 	vkDestroyPipeline(ctx.device, graphics_pipeline, nullptr);
@@ -385,6 +731,131 @@ void graphics::SceneRenderer::draw(Context& ctx, const RenderPass& render_pass,
 	begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 	vkBeginCommandBuffer(ctx.command_buffer, &begin_info);
 
+	current_light_space = compute_light_space_matrix(current_settings);
+
+	transition_shadow_image(
+		ctx.command_buffer,
+		shadow_image,
+		shadow_current_layout,
+		VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL
+		);
+
+	shadow_current_layout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+
+	VkClearValue shadow_clear{};
+	shadow_clear.depthStencil.depth = 1.0f;
+	shadow_clear.depthStencil.stencil = 0;
+
+	VkRenderingAttachmentInfo shadow_depth_attachment{};
+	shadow_depth_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+	shadow_depth_attachment.imageView = shadow_image_view;
+	shadow_depth_attachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+	shadow_depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+	shadow_depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+	shadow_depth_attachment.clearValue = shadow_clear;
+
+	VkRenderingInfo shadow_rendering_info{};
+	shadow_rendering_info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+	shadow_rendering_info.renderArea.offset = {0, 0};
+	shadow_rendering_info.renderArea.extent = {
+		SHADOW_MAP_WIDTH,
+		SHADOW_MAP_HEIGHT
+	};
+	shadow_rendering_info.layerCount = 1;
+	shadow_rendering_info.colorAttachmentCount = 0;
+	shadow_rendering_info.pColorAttachments = nullptr;
+	shadow_rendering_info.pDepthAttachment = &shadow_depth_attachment;
+
+	vkCmdBeginRendering(ctx.command_buffer, &shadow_rendering_info);
+
+	vkCmdBindPipeline(
+		ctx.command_buffer,
+		VK_PIPELINE_BIND_POINT_GRAPHICS,
+		shadow_pipeline
+		);
+
+	VkViewport shadow_viewport{};
+	shadow_viewport.x = 0.0f;
+	shadow_viewport.y = 0.0f;
+	shadow_viewport.width = static_cast<float>(SHADOW_MAP_WIDTH);
+	shadow_viewport.height = static_cast<float>(SHADOW_MAP_HEIGHT);
+	shadow_viewport.minDepth = 0.0f;
+	shadow_viewport.maxDepth = 1.0f;
+
+	vkCmdSetViewport(ctx.command_buffer, 0, 1, &shadow_viewport);
+
+	VkRect2D shadow_scissor{};
+	shadow_scissor.offset = {0, 0};
+	shadow_scissor.extent = {SHADOW_MAP_WIDTH, SHADOW_MAP_HEIGHT};
+
+	vkCmdSetScissor(ctx.command_buffer, 0, 1, &shadow_scissor);
+
+	vkCmdSetDepthBias(
+		ctx.command_buffer,
+		current_settings.depth_bias_constant,
+		0.0f,
+		current_settings.depth_bias_slope
+		);
+
+	for (const auto& object : scene.objects()) {
+		if (!object.visible) {
+			continue;
+		}
+
+		ShadowPushConstants push{};
+		push.light_space = current_light_space;
+		push.model = object.get_model_matrix();
+
+		vkCmdPushConstants(
+			ctx.command_buffer,
+			shadow_pipeline_layout,
+			VK_SHADER_STAGE_VERTEX_BIT,
+			0,
+			sizeof(ShadowPushConstants),
+			&push
+			);
+
+		GpuMesh& mesh = mesh_registry.get(object.mesh_type);
+
+		VkDeviceSize offsets[] = {0};
+
+		vkCmdBindVertexBuffers(
+			ctx.command_buffer,
+			0,
+			1,
+			&mesh.vertex_buffer,
+			offsets
+			);
+
+		vkCmdBindIndexBuffer(
+			ctx.command_buffer,
+			mesh.index_buffer,
+			0,
+			mesh.index_type
+			);
+
+		vkCmdDrawIndexed(
+			ctx.command_buffer,
+			mesh.index_count,
+			1,
+			0,
+			0,
+			0
+			);
+	}
+
+	vkCmdEndRendering(ctx.command_buffer);
+
+	transition_shadow_image(
+		ctx.command_buffer,
+		shadow_image,
+		shadow_current_layout,
+		VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+		);
+
+	shadow_current_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+
 	VkClearValue clear_values[2];
 	clear_values[0].color = {{0.1f, 0.1f, 0.2f, 1.0f}};
 	clear_values[1].depthStencil = {1.0f, 0};
@@ -398,6 +869,15 @@ void graphics::SceneRenderer::draw(Context& ctx, const RenderPass& render_pass,
 
 	vkCmdBeginRenderPass(ctx.command_buffer, &render_pass_info, VK_SUBPASS_CONTENTS_INLINE);
 	vkCmdBindPipeline(ctx.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphics_pipeline);
+
+	vkCmdPushConstants(
+		ctx.command_buffer,
+		pipeline_layout,
+		VK_SHADER_STAGE_VERTEX_BIT,
+		0,
+		sizeof(glm::mat4),
+		&current_light_space
+		);
 
 	vkCmdBindDescriptorSets(ctx.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
 							pipeline_layout, 0, 1, &scene_descriptor_sets[ctx.current_image], 0, nullptr);

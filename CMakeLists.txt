@@ -46,7 +46,10 @@ set(TEXTURE_SOURCES
 
 set(TEXTURE_OUTPUTS)
 
-add_executable(${PROJECT_NAME} ${PROJECT_SRC} ${PROJECT_HEADER} shaders/scene.frag shaders/scene.vert)
+add_executable(${PROJECT_NAME} ${PROJECT_SRC} ${PROJECT_HEADER}
+	shaders/scene.frag
+	shaders/scene.vert
+	shaders/shadow.vert)
 
 if(LINUX)
 	target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
@@ -66,6 +69,10 @@ else()
 endif()
 
 set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD_REQUIRED TRUE CXX_STANDARD 20)
+target_compile_definitions(${PROJECT_NAME} PRIVATE
+	GLM_FORCE_RADIANS
+	GLM_FORCE_DEPTH_ZERO_TO_ONE
+)
 
 find_package(glfw3 3.5 QUIET)
 if(glfw3_FOUND)
@@ -193,6 +200,7 @@ if(GLSLC_FOUND)
 
 	compile_shader(scene.frag)
 	compile_shader(scene.vert)
+	compile_shader(shadow.vert)
 
 	add_custom_target(shaders DEPENDS ${_SHADER_BINARIES})
 	add_dependencies(${PROJECT_NAME} shaders)
