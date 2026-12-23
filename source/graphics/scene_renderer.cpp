@@ -233,7 +233,15 @@ bool graphics::SceneRenderer::create(Context& ctx, const RenderPass& render_pass
 						  point_light_buffers[i], point_light_buffers_memory[i]);
 		}
 
-		// ─── Shadow map resources ───
+		spot_light_buffers.resize(image_count);
+		spot_light_buffers_memory.resize(image_count);
+		for (uint32_t i = 0; i < image_count; i++) {
+			create_buffer(ctx.device, ctx.physical_device, sizeof(PointLight) * MAX_SPOT_LIGHTS,
+						  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+						  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+						  spot_light_buffers[i], spot_light_buffers_memory[i]);
+		}
+
 		ShadowFormatInfo shadow_format_info = select_shadow_depth_format(ctx.physical_device);
 
 		if (shadow_format_info.format == VK_FORMAT_UNDEFINED) {
@@ -338,37 +346,14 @@ bool graphics::SceneRenderer::create(Context& ctx, const RenderPass& render_pass
 
 		shadow_current_layout = VK_IMAGE_LAYOUT_UNDEFINED;
 
-		VkDescriptorSetLayoutBinding bindings[3]{};
+		VkDescriptorSetLayoutBinding bindings[4]{};
+		bindings[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,         1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+		bindings[1] = {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}; // Point lights
+		bindings[2] = {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}; // Shadow map
+		bindings[3] = {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}; // Spot lights ← НОВОЕ
 
-		bindings[0] = {
-			0,
-			VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-			1,
-			VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-			nullptr
-		};
-
-		bindings[1] = {
-			1,
-			VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-			1,
-			VK_SHADER_STAGE_FRAGMENT_BIT,
-			nullptr
-		};
-
-		bindings[2] = {
-			2,
-			VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-			1,
-			VK_SHADER_STAGE_FRAGMENT_BIT,
-			nullptr
-		};
-
-		VkDescriptorSetLayoutCreateInfo layout_info{
-			VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO
-		};
-
-		layout_info.bindingCount = 3;
+		VkDescriptorSetLayoutCreateInfo layout_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+		layout_info.bindingCount = 4; // ← было 3
 		layout_info.pBindings = bindings;
 
 		if (vkCreateDescriptorSetLayout(ctx.device, &layout_info, nullptr, &scene_descriptor_set_layout) != VK_SUCCESS) {
@@ -377,17 +362,13 @@ bool graphics::SceneRenderer::create(Context& ctx, const RenderPass& render_pass
 		}
 
 		// Scene descriptor pool
-		VkDescriptorPoolSize pool_sizes[3] = {
-			{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, image_count},
-			{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, image_count},
-			{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, image_count}
-		};
-
-		VkDescriptorPoolCreateInfo pool_info{
-			VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO
-		};
-
-		pool_info.poolSizeCount = 3;
+		VkDescriptorPoolSize pool_sizes[4] = {
+											  {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,         image_count},
+											  {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         image_count * 2}, // ×2: point + spot
+											  {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, image_count},
+											  };
+		VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+		pool_info.poolSizeCount = 3; // 3 типа, но storage buffer count удвоен
 		pool_info.pPoolSizes = pool_sizes;
 		pool_info.maxSets = image_count;
 
@@ -420,7 +401,7 @@ bool graphics::SceneRenderer::create(Context& ctx, const RenderPass& render_pass
 			VkDescriptorBufferInfo ubo_info{scene_uniform_buffers[i], 0, sizeof(SceneUBO)};
 			VkDescriptorBufferInfo ssbo_info{point_light_buffers[i], 0, sizeof(PointLight) * MAX_POINT_LIGHTS};
 
-			VkWriteDescriptorSet descriptor_writes[3]{};
+			VkWriteDescriptorSet descriptor_writes[4]{};
 
 			descriptor_writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 			descriptor_writes[0].dstSet = scene_descriptor_sets[i];
@@ -444,7 +425,15 @@ bool graphics::SceneRenderer::create(Context& ctx, const RenderPass& render_pass
 			descriptor_writes[2].descriptorCount = 1;
 			descriptor_writes[2].pImageInfo = &shadow_image_descriptor_info;
 
-			vkUpdateDescriptorSets(ctx.device, 3, descriptor_writes, 0, nullptr);
+			VkDescriptorBufferInfo spot_ssbo_info{spot_light_buffers[i], 0, sizeof(SpotLight) * MAX_SPOT_LIGHTS};
+			descriptor_writes[3].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+			descriptor_writes[3].dstSet          = scene_descriptor_sets[i];
+			descriptor_writes[3].dstBinding      = 3;
+			descriptor_writes[3].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+			descriptor_writes[3].descriptorCount = 1;
+			descriptor_writes[3].pBufferInfo     = &spot_ssbo_info;
+
+			vkUpdateDescriptorSets(ctx.device, 4, descriptor_writes, 0, nullptr);
 		}
 
 		// ─── Model dynamic UBO ───
@@ -663,6 +652,12 @@ void graphics::SceneRenderer::destroy(Context& ctx) {
 		vkDestroyBuffer(ctx.device, point_light_buffers[i], nullptr);
 		vkFreeMemory(ctx.device, point_light_buffers_memory[i], nullptr);
 	}
+
+	for (size_t i = 0; i < spot_light_buffers.size(); i++) {
+		vkDestroyBuffer(ctx.device, spot_light_buffers[i], nullptr);
+		vkFreeMemory(ctx.device, spot_light_buffers_memory[i], nullptr);
+	}
+
 	vkDestroyDescriptorPool(ctx.device, scene_descriptor_pool, nullptr);
 	vkDestroyDescriptorSetLayout(ctx.device, scene_descriptor_set_layout, nullptr);
 }
@@ -679,7 +674,6 @@ void graphics::SceneRenderer::update_settings(const SceneSettings& settings) {
 void graphics::SceneRenderer::update_scene_uniform_buffer(Context& ctx, uint32_t current_image) {
 	SceneUBO ubo{};
 	ubo.view = glm::lookAt(current_settings.camera_pos, current_settings.camera_target, glm::vec3(0.0f, 0.0f, 1.0f));
-
 	float aspect_ratio = float(ctx.swapchain_extent.width) / float(ctx.swapchain_extent.height);
 	if (current_settings.is_perspective) {
 		ubo.proj = glm::perspective(glm::radians(current_settings.fov_degrees), aspect_ratio, 0.1f, 100.0f);
@@ -689,24 +683,40 @@ void graphics::SceneRenderer::update_scene_uniform_buffer(Context& ctx, uint32_t
 		ubo.proj = glm::ortho(-w, w, -h, h, 0.1f, 100.0f);
 	}
 	ubo.proj[1][1] *= -1.0f;
-
-	ubo.camera_pos = glm::vec4(current_settings.camera_pos, 1.0f);
-	ubo.light_dir = glm::vec4(glm::normalize(current_settings.light_dir), 0.0f);
-	ubo.light_color = glm::vec4(current_settings.light_color * current_settings.light_intensity, 0.0f);
-	ubo.ambient = glm::vec4(current_settings.ambient, 0.0f);
-	ubo.light_counts = glm::vec4(float(current_settings.point_lights.size()), 0.0f, 0.0f, 0.0f);
+	ubo.camera_pos   = glm::vec4(current_settings.camera_pos, 1.0f);
+	ubo.light_dir    = glm::vec4(glm::normalize(current_settings.light_dir), 0.0f);
+	ubo.light_color  = glm::vec4(current_settings.light_color * current_settings.light_intensity, 0.0f);
+	ubo.ambient      = glm::vec4(current_settings.ambient, 0.0f);
+	ubo.light_counts = glm::vec4(
+		float(current_settings.point_lights.size()),
+		float(current_settings.spot_lights.size()),
+		0.0f, 0.0f
+		);
 
 	void* data;
 	vkMapMemory(ctx.device, scene_uniform_buffers_memory[current_image], 0, sizeof(ubo), 0, &data);
 	memcpy(data, &ubo, sizeof(ubo));
 	vkUnmapMemory(ctx.device, scene_uniform_buffers_memory[current_image]);
 
+		   // Point lights SSBO
 	void* light_data;
-	vkMapMemory(ctx.device, point_light_buffers_memory[current_image], 0, sizeof(PointLight) * MAX_POINT_LIGHTS, 0, &light_data);
+	vkMapMemory(ctx.device, point_light_buffers_memory[current_image], 0,
+				sizeof(PointLight) * MAX_POINT_LIGHTS, 0, &light_data);
 	if (!current_settings.point_lights.empty()) {
-		memcpy(light_data, current_settings.point_lights.data(), current_settings.point_lights.size() * sizeof(PointLight));
+		memcpy(light_data, current_settings.point_lights.data(),
+			   current_settings.point_lights.size() * sizeof(PointLight));
 	}
 	vkUnmapMemory(ctx.device, point_light_buffers_memory[current_image]);
+
+		   // Spot lights SSBO
+	void* spot_data;
+	vkMapMemory(ctx.device, spot_light_buffers_memory[current_image], 0,
+				sizeof(SpotLight) * MAX_SPOT_LIGHTS, 0, &spot_data);
+	if (!current_settings.spot_lights.empty()) {
+		memcpy(spot_data, current_settings.spot_lights.data(),
+			   current_settings.spot_lights.size() * sizeof(SpotLight));
+	}
+	vkUnmapMemory(ctx.device, spot_light_buffers_memory[current_image]);
 }
 
 void graphics::SceneRenderer::update_model_uniform_buffer(uint32_t slot, const glm::mat4& model_matrix) {
@@ -737,8 +747,7 @@ void graphics::SceneRenderer::draw(Context& ctx, const RenderPass& render_pass,
 		ctx.command_buffer,
 		shadow_image,
 		shadow_current_layout,
-		VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL
-		);
+		VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
 
 	shadow_current_layout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
 

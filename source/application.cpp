@@ -1,5 +1,7 @@
 #include "source/application.hpp"
 #include "source/graphics_internal.hpp"
+#include "source/graphics/scene_renderer.hpp"
+
 #include <imgui.h>
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -35,6 +37,7 @@ bool initialize(GLFWwindow* window) {
 	auto& ctx = graphics::internal::ctx;
 	mesh_registry.preload(ctx, graphics::scene::MeshType::CUBE);
 	mesh_registry.preload(ctx, graphics::scene::MeshType::PYRAMID);
+	mesh_registry.preload(ctx, graphics::scene::MeshType::PLANE);
 
 	editor_scene.addObject(graphics::scene::MeshType::PYRAMID);
 	auto &cube = editor_scene.addObject(graphics::scene::MeshType::CUBE);
@@ -42,7 +45,7 @@ bool initialize(GLFWwindow* window) {
 	auto &pyramid = editor_scene.addObject(graphics::scene::MeshType::PYRAMID);
 	pyramid.position = glm::vec3(1.0, 1.0, 1.0);
 
-	auto &floor = editor_scene.addObject(graphics::scene::MeshType::CUBE);
+	auto &floor = editor_scene.addObject(graphics::scene::MeshType::PLANE);
 	floor.name = "Floor";
 	floor.position = glm::vec3(0.0f, 0.0f, -1.0f);
 	floor.scale = glm::vec3(12.0f, 12.0f, 0.2f);
@@ -312,6 +315,51 @@ void renderLightingSection() {
 		10.0f,
 		"%.2f"
 		);
+
+	ImGui::Spacing();
+	ImGui::Separator();
+	ImGui::Text("Spot Lights");
+	if (ImGui::Button("Add Spot Light")) {
+		graphics::SpotLight new_spot;
+		float offset = static_cast<float>(scene_settings.spot_lights.size()) * 2.0f;
+		new_spot.position   = glm::vec3(offset - 2.0f, 3.0f, 2.0f);
+		new_spot.direction  = glm::vec3(0.0f, 0.0f, -1.0f);
+		new_spot.intensity  = 2.0f;
+		new_spot.color      = glm::vec3(1.0f, 0.9f, 0.7f);
+		new_spot.radius     = 10.0f;
+		new_spot.inner_cos  = std::cos(glm::radians(15.0f));
+		new_spot.outer_cos  = std::cos(glm::radians(25.0f));
+		scene_settings.spot_lights.push_back(new_spot);
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Remove Last Spot")) {
+		if (!scene_settings.spot_lights.empty()) scene_settings.spot_lights.pop_back();
+	}
+	for (size_t i = 0; i < scene_settings.spot_lights.size(); i++) {
+		ImGui::PushID(static_cast<int>(i + 1000)); // уникальный ID, не конфликтует с point lights
+		char label[32];
+		snprintf(label, sizeof(label), "Spot %zu", i);
+		if (ImGui::TreeNode(label)) {
+			auto& sl = scene_settings.spot_lights[i];
+			ImGui::DragFloat3("Position", &sl.position.x, 0.1f);
+			ImGui::DragFloat3("Direction", &sl.direction.x, 0.05f);
+			ImGui::ColorEdit3("Color", &sl.color.x);
+			ImGui::SliderFloat("Intensity", &sl.intensity, 0.0f, 10.0f, "%.2f");
+			// Углы: храним cos, показываем градусы
+			float inner_deg = glm::degrees(std::acos(sl.inner_cos));
+			float outer_deg = glm::degrees(std::acos(sl.outer_cos));
+			if (ImGui::SliderFloat("Inner Angle", &inner_deg, 1.0f, 89.0f, "%.1f deg"))
+				sl.inner_cos = std::cos(glm::radians(inner_deg));
+			if (ImGui::SliderFloat("Outer Angle", &outer_deg, 1.0f, 89.0f, "%.1f deg"))
+				sl.outer_cos = std::cos(glm::radians(outer_deg));
+			if (ImGui::Button("Delete")) {
+				scene_settings.spot_lights.erase(scene_settings.spot_lights.begin() + i);
+				i--;
+			}
+			ImGui::TreePop();
+		}
+		ImGui::PopID();
+	}
 }
 
 // ──────────────────────────────────────────────

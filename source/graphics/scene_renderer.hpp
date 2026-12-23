@@ -23,6 +23,17 @@ struct PointLight {
 	float radius = 5.0f;
 };
 
+struct SpotLight {
+	alignas(16) glm::vec3 position;
+	float intensity;
+	alignas(16) glm::vec3 color;
+	float radius;
+	alignas(16) glm::vec3 direction;
+	float inner_cos;
+	float outer_cos;
+	float _pad; // padding до 16 байт
+};
+
 struct SceneSettings {
 	glm::vec3 camera_pos = {2.0f, 2.0f, 2.0f};
 	glm::vec3 camera_target = {0.0f, 0.0f, 0.0f};
@@ -40,6 +51,7 @@ struct SceneSettings {
 
 	glm::vec3 ambient = {0.1f, 0.1f, 0.1f};
 	std::vector<PointLight> point_lights;
+	std::vector<SpotLight> spot_lights;
 
 	glm::vec2 shadow_area = {10.0f, 10.0f};
 	float shadow_distance=20.0f;
@@ -77,6 +89,7 @@ private:
 		glm::vec4 spec_color;
 	};
 
+	static constexpr uint32_t MAX_SPOT_LIGHTS = 32;
 	static constexpr uint32_t MAX_POINT_LIGHTS = 64;
 	static constexpr uint32_t MAX_MODEL_SLOTS = 16;
 
@@ -84,8 +97,13 @@ private:
 
 	std::vector<VkBuffer> scene_uniform_buffers;
 	std::vector<VkDeviceMemory> scene_uniform_buffers_memory;
+
 	std::vector<VkBuffer> point_light_buffers;
 	std::vector<VkDeviceMemory> point_light_buffers_memory;
+
+	std::vector<VkBuffer> spot_light_buffers;
+	std::vector<VkDeviceMemory> spot_light_buffers_memory;
+
 	std::vector<VkDescriptorSet> scene_descriptor_sets;
 	VkDescriptorSetLayout scene_descriptor_set_layout = VK_NULL_HANDLE;
 	VkDescriptorPool scene_descriptor_pool = VK_NULL_HANDLE;

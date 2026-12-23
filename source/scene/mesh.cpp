@@ -66,6 +66,32 @@ graphics::scene::create_cube() noexcept
 	};
 }
 
+Mesh graphics::scene::create_plane() noexcept {
+	return Mesh{
+		.vertices = {
+			// Front face (normal +Z) - Winding CW for Vulkan
+			{{-0.5f, -0.5f, 0.0f}, {0,0,1}, {0,0}}, // 0
+			{{ 0.5f, -0.5f, 0.0f}, {0,0,1}, {1,0}}, // 1
+			{{ 0.5f,  0.5f, 0.0f}, {0,0,1}, {1,1}}, // 2
+			{{-0.5f,  0.5f, 0.0f}, {0,0,1}, {0,1}}, // 3
+
+			// Back face (normal -Z) - Winding CW relative to -Z viewer
+			{{-0.5f, -0.5f, 0.0f}, {0,0,-1}, {0,0}}, // 4
+			{{ 0.5f, -0.5f, 0.0f}, {0,0,-1}, {1,0}}, // 5
+			{{ 0.5f,  0.5f, 0.0f}, {0,0,-1}, {1,1}}, // 6
+			{{-0.5f,  0.5f, 0.0f}, {0,0,-1}, {0,1}}, // 7
+		},
+		.indices = {
+			// Front: CW order (0 -> 2 -> 1) and (0 -> 3 -> 2)
+			0, 2, 1,   0, 3, 2,
+
+			// Back: CW order when looking from -Z towards +Z
+			// From -Z side: 4 is bottom-left, 5 is bottom-right, etc.
+			// To be CW from that viewpoint: 4 -> 5 -> 6 and 4 -> 6 -> 7
+			4, 5, 6,   4, 6, 7
+		}
+	};
+}
 void
 graphics::scene::generate_flat_normals(Mesh &mesh) noexcept
 {
@@ -119,6 +145,10 @@ graphics::scene::create_mesh(MeshType type) noexcept
 	if(type == MeshType::PYRAMID)
 	{
 		mesh = create_pyramid();
+	}
+	if(type == MeshType::PLANE)
+	{
+		return create_plane();
 	}
 	generate_flat_normals(mesh);
 	generate_uvs(mesh);

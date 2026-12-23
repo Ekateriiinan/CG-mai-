@@ -8,7 +8,8 @@ namespace graphics::scene{
 
 enum class MeshType{
 	PYRAMID,
-	CUBE
+	CUBE,
+	PLANE
 };
 
 struct Mesh{
@@ -21,6 +22,8 @@ void generate_uvs(Mesh& mesh) noexcept;
 
 Mesh create_pyramid() noexcept;
 Mesh create_cube() noexcept;
+Mesh create_plane() noexcept;
+
 Mesh create_mesh(MeshType type) noexcept;
 
 }
